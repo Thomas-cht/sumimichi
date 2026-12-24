@@ -22,6 +22,8 @@ const shift=(p,v)=>p.map(q=>[q[0]-v[0],q[1]-v[1]]), center=p=>shift(p,mid(p));
 function smooth(user){let u=resample(user);for(let z=0;z<3;z++)u=u.map((p,i)=>i&&i<N-1?[(u[i-1][0]+2*p[0]+u[i+1][0])/4,(u[i-1][1]+2*p[1]+u[i+1][1])/4]:p);return u}
 // le modèle est lissé de la même façon, sinon les zigzags (そ, る, ね) paraissent trop courts
 const SOFT={}, softRef=d=>SOFT[d]||=smooth(refPts(d));
+// Encre gardée : le tremblement est lissé, la place du trait ne change pas
+function tidy(u){let p=u;for(let z=0;z<(u.length>12?3:u.length>5?1:0);z++)p=p.map((q,i)=>i&&i<p.length-1?[(p[i-1][0]+2*q[0]+p[i+1][0])/4,(p[i-1][1]+2*q[1]+p[i+1][1])/4,q[2]]:q);return p}
 // écart moyen de direction, en degrés
 function turn(u,r){let s=0,n=0;for(let i=4;i<N;i+=3){const a=Math.atan2(u[i][1]-u[i-4][1],u[i][0]-u[i-4][0]),b=Math.atan2(r[i][1]-r[i-4][1],r[i][0]-r[i-4][0]);let d=Math.abs(a-b);if(d>Math.PI)d=2*Math.PI-d;s+=d;n++}return s/n*180/Math.PI}
 // Le trait suit-il bien le modèle, mais en s'arrêtant avant la fin ? Renvoie la part du modèle parcourue.
@@ -35,12 +37,12 @@ function judge(user,d,{mode='mem',s=.4,off=null}={}){
   let u=smooth(user);const Lu=plen(u),raw=u;if(off&&!g)u=shift(u,off);
   const D=mean(u,r);if(Lu<2)return{ok:false,why:'court',D:99};
   const closed=dist(r[0],r[N-1])<Lr*.25,uc=center(u),rc=center(r),C=mean(uc,rc),R=mean([...uc].reverse(),rc),ratio=Lu/Lr;
-  const tolC=Math.min(g?7.5:9.5,4+.06*Lr)-s*(1+.015*Lr);
+  const tolC=Math.min(g?10:12.5,5.5+.08*Lr)-s*(2.2+.03*Lr);
   if(!closed&&R<C*.7&&R<tolC*1.4)return{ok:false,why:'sens',D};
   if(ratio<(small?.5:.74)+.08*s||(!small&&reach(raw,r)<.84))return{ok:false,why:C<tolC*1.8||ratio<.5?'court':'forme',D};
-  if(ratio>(small?2.3:1.5)-.2*s)return{ok:false,why:C<tolC*1.5?'long':'forme',D};
-  if(C>tolC||turn(u,r)>(small?48:36)-8*s)return{ok:false,why:'forme',D};
-  const tolD=g?9-2*s:(off?15:21)-5*s,ends=g?12-3*s:(off?18:24)-6*s;
+  if(ratio>(small?2.6:1.65)-.3*s)return{ok:false,why:C<tolC*1.5?'long':'forme',D};
+  if(C>tolC||turn(u,r)>(small?62:47)-17*s)return{ok:false,why:'forme',D};
+  const tolD=g?12-4*s:(off?19:25)-8*s,ends=g?16-6*s:(off?23:29)-10*s;
   return D>tolD||dist(u[0],r[0])>ends||dist(u[N-1],r[N-1])>ends+1?{ok:false,why:'place',D}:{ok:true,D}}
 function check(user,ds,i,o){
   const a=judge(user,ds[i],o);
@@ -48,8 +50,10 @@ function check(user,ds,i,o){
   return a}
 // Décalage moyen des traits déjà posés : un signe écrit un peu à côté reste un signe juste
 function drift(drawn,ds){if(!drawn.length)return null;const v=drawn.map((u,i)=>{const a=mid(resample(u)),b=mid(refPts(ds[i]));return[a[0]-b[0],a[1]-b[1]]}),m=mid(v),l=Math.hypot(...m),k=l>10?10/l:1;return[m[0]*k,m[1]*k]}
-// Précision du signe entier, de 0 à 100
-function score(drawn,ds){const off=drift(drawn,ds);let s=0,w=0;drawn.forEach((u,i)=>{const r=softRef(ds[i]),p=shift(smooth(u),off),L=Math.max(12,plen(r));s+=L*(.65*mean(center(p),center(r))+.35*mean(p,r));w+=L});return Math.max(0,Math.min(100,Math.round(106-9.5*s/w)))}
+// Précision du signe entier, de 0 à 100. Un écart qu'un doigt ne peut pas éviter ne coûte rien : 100 % est atteignable au téléphone.
+function score(drawn,ds){const off=drift(drawn,ds),z=size(drawn,ds);let s=0,w=0;drawn.forEach((u,i)=>{const r=softRef(ds[i]),p=shift(smooth(u),off),L=Math.max(12,plen(r)),fit=center(p).map(([x,y])=>[x*z,y*z]);s+=L*(.75*mean(fit,center(r))+.25*mean(p,r));w+=L});return Math.max(0,Math.round(100-11.5*Math.max(0,s/w-2.2)))}
+// Écrire un peu plus petit ou plus grand que le modèle n'est pas une faute
+function size(drawn,ds){const all=ps=>{const m=mid(ps.flat());return Math.sqrt(ps.flat().reduce((s,q)=>s+dist(q,m)**2,0)/ps.flat().length)},k=all(ds.map(refPts))/(all(drawn.map(u=>resample(u)))||1);return Math.max(.8,Math.min(1.3,k))}
 // Une fois le signe fini : le dessin ressemble-t-il davantage à un autre signe du même alphabet ?
 const SMALL='ぁぃぅぇぉっゃゅょァィゥェォッャュョ';
 function lookalike(drawn,ch){
@@ -99,18 +103,19 @@ function traceBox(host,ch,o,done){
   const inked=(u,cls='me')=>{const e=document.createElementNS(NS,'path');e.setAttribute('class',cls);e.setAttribute('d',brush(u,true));return e};
   const at=e=>{const r=svg.getBoundingClientRect();return[(e.clientX-r.left)*109/r.width,(e.clientY-r.top)*109/r.height,e.timeStamp]};
   function still(){clearTimeout(demo);if(demo){demo=0;C.innerHTML='';B.style.display='';paint()}}
-  svg.onpointerdown=e=>{if(over||pts||e.button)return;e.preventDefault();still();try{svg.setPointerCapture(e.pointerId)}catch{}pts=[at(e)];live=inked(pts);C.append(live)};
+  svg.onpointerdown=e=>{if(over||pts||e.button||e.isPrimary===false)return;e.preventDefault();still();try{svg.setPointerCapture(e.pointerId)}catch{}pts=[at(e)];live=inked(pts);C.append(live)};
   svg.onpointermove=e=>{if(!pts)return;const all=e.getCoalescedEvents?.()||[];for(const q of all.length?all:[e]){const p=at(q);if(dist(p,pts.at(-1))>.7)pts.push(p)}live.setAttribute('d',brush(pts));onInk?.(1)};
   svg.onpointercancel=()=>{pts=null;live?.remove();onInk?.(0)};
   svg.onpointerup=()=>{if(!pts)return;const u=pts,l=live;pts=null;onInk?.(0);
+    if(plen(u)<3&&plen(refPts(ds[i]))>14)return void l.remove();// un doigt qui effleure la feuille ne compte pas
     const v=check(u,ds,i,{mode,s,off:drift(drawn,ds)});
-    if(v.ok){l.setAttribute('d',brush(u,true));B.append(l);drawn[i]=u;i++;here=0;paint();say(i<ds.length?`Trait ${i} sur ${ds.length}`:'');if(i===ds.length)end()}
+    if(v.ok){const n=tidy(u);l.setAttribute('d',brush(n,true));B.append(l);drawn[i]=n;i++;here=0;paint();say(i<ds.length?`Trait ${i} sur ${ds.length}`:'');if(i===ds.length)end()}
     else{l.setAttribute('class','bad');setTimeout(()=>l.remove(),650);fails++;climb();say(WHY[v.why]+' '+AID[rung()],true)}};
   function climb(){here++;if(rung()>=3&&mode==='mem')hint=true;paint();if(rung()===4)show([ds[i]],'one')}
   function show(list,cls){clearTimeout(demo);C.innerHTML=demoPaths(list,cls);demo=setTimeout(()=>{demo=0;C.innerHTML='';B.style.display='';paint()},demoTime(list))}
-  function end(){over=true;const p=score(drawn,ds),alike=mode==='mem'&&!hint?lookalike(drawn,ch):null,vague=mode==='mem'&&p<55+17*s;
+  function end(){over=true;const p=score(drawn,ds),alike=mode==='mem'&&!hint?lookalike(drawn,ch):null,vague=mode==='mem'&&p<48+12*s;
     A.innerHTML=inkPaths(ds,'ref');say(`Précision : ${p} %`);
-    setTimeout(()=>done({ok:!alike&&!hint&&!vague&&fails<=1+(ds.length>3),fails,hint,alike,vague,score:p,drawn}),mode==='mem'?650:900)}
+    setTimeout(()=>done({ok:!alike&&!hint&&!vague&&fails<=(s>.5?1+(ds.length>3):Math.max(2,ds.length)),fails,hint,alike,vague,score:p,drawn}),mode==='mem'?650:900)}
   paint();say(ds.length>1?`${ds.length} traits`:'1 trait');
   return{
     demo(){if(over)return;if(mode==='mem')hint=true;A.innerHTML='';B.style.display='none';show(ds)},

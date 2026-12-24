@@ -43,7 +43,9 @@ const inLine=l=>LV.filter(v=>v.line===l);
 
 // ---------- état et sauvegarde ----------
 const DEV=(()=>{try{let d=localStorage.getItem('sm-dev');if(!d)localStorage.setItem('sm-dev',d=Math.random().toString(36).slice(2,8));return d}catch{return'x'}})();
-let S={levels:{},cards:{},days:{},log:{},stamps:{},quest:{},cat:{n:'',t:0}}, SET={voice:true,romaji:false,rate:.85,strict:1,amb:false}, sync='local';
+// sk = réussites par signe (étoiles), coin = pièces gagnées par appareil, own/put = objets achetés/posés, gift = cadeaux ouverts, lost = souvenirs trouvés, rec = records, pic = imagier, loc = ville où l'on est
+const blank=()=>({levels:{},cards:{},days:{},log:{},stamps:{},quest:{},cat:{n:'',t:0},sk:{},coin:{},own:{},put:{},gift:{},lost:{},rec:{},pic:{},loc:{p:'',t:0}});
+let S=blank(), SET={voice:true,romaji:false,rate:.85,strict:1,amb:false,train:true}, sync='local';
 const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}}, keep=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v))}catch{}};
 Object.assign(S,read('sm-state')||{});Object.assign(SET,read('sm-set')||{});
 // première ouverture de la version 2 : les jours déjà étudiés gardent leur tampon
@@ -51,17 +53,26 @@ const backfill=()=>{if(!Object.keys(S.stamps).length)for(const[d,v]of Object.ent
 const canon=o=>o&&typeof o==='object'?'{'+Object.keys(o).sort().map(k=>JSON.stringify(k)+':'+canon(o[k])).join()+'}':JSON.stringify(o)??'null';
 const num=v=>Number.isFinite(+v)?+v:0;
 function merge(a,b={}){// réunit deux appareils : meilleure note, carte la plus récente, temps par appareil
-  const o={levels:{},cards:{},days:{},log:{},stamps:{},quest:{},cat:{n:'',t:0}};
+  const o=blank();
   for(const src of[a,b]){
     for(const[k,v]of Object.entries(src.stamps||{}))if(+k>19e3)o.stamps[k]=Math.max(o.stamps[k]||0,Math.min(2,num(v)));
     for(const[k,v]of Object.entries(src.quest||{}))if(+k>=day()-1&&Array.isArray(v?.l)&&(!o.quest[k]||num(v.t)<o.quest[k].t))o.quest[k]={t:num(v.t),l:v.l.map(String).filter(x=>QUEST[x.split(':')[0]])};
+    for(const[k,v]of Object.entries(src.sk||{}))if((k[0]==='k'?INFO:WBY)[k.slice(1)]){const c=o.sk[k]||={r:0,w:0,j:[]};c.r=Math.max(c.r,num(v.r));c.w=Math.max(c.w,num(v.w));c.j=uniq([...c.j,...(Array.isArray(v.j)?v.j:[]).map(num)]).sort((x,y)=>x-y).slice(0,3)}
+    for(const f of['coin','rec'])for(const[k,v]of Object.entries(src[f]||{}))o[f][k]=Math.max(o[f][k]||0,num(v));
+    for(const f of['own','gift','lost','pic'])for(const k of Object.keys(src[f]||{}))o[f][k]=1;
+    for(const[k,v]of Object.entries(src.put||{}))if(Array.isArray(v)&&(!o.put[k]||num(v[1])>o.put[k][1]))o.put[k]=[v[0]?1:0,num(v[1])];
+    if(num(src.loc?.t)>o.loc.t)o.loc={p:String(src.loc.p||''),t:num(src.loc.t)};
     if(num(src.cat?.t)>o.cat.t)o.cat={n:String(src.cat.n||'').slice(0,14),t:num(src.cat.t)};
     for(const[k,v]of Object.entries(src.log||{}))if(+k>=day()-14){const c=o.log[k]||={};for(const[d,m]of Object.entries(v)){const e=c[d]||={};for(const[x,n]of Object.entries(m))e[x]=Math.max(e[x]||0,num(n))}}
     for(const[k,v]of Object.entries(src.levels||{}))if(BY[k]){const c=o.levels[k]||{s:0,v:0};o.levels[k]={s:Math.max(c.s,num(v.s)),v:Math.max(c.v,num(v.v))}}
     for(const[k,v]of Object.entries(src.cards||{})){const c=o.cards[k];if(!c||num(v.t)>c.t)o.cards[k]={b:num(v.b),d:num(v.d),t:num(v.t),x:num(v.x)}}
     for(const[k,v]of Object.entries(src.days||{}))if(+k>day()-60){const c=o.days[k]||={};for(const[d,s]of Object.entries(v))c[d]=Math.max(c[d]||0,num(s))}}
   return o}
-let ref=null,remote=null,busy=false,timer=0;backfill();
+// première ouverture de la version 3 : les cartes déjà apprises deviennent des étoiles
+function seed(){for(const[id,c]of Object.entries(S.cards)){const t=id[0],k=id.slice(1),key='rw'.includes(t)&&INFO[k]?'k'+k:'me'.includes(t)&&WBY[k]?'m'+k:'';if(!key||S.sk[key])continue;
+  const[a,b]=key[0]==='k'?['r','w']:['m','e'],r=S.cards[a+k],w=S.cards[b+k],top=Math.max(r?.b||0,w?.b||0),d=day(new Date(Math.max(r?.t||0,w?.t||0)||Date.now()));
+  S.sk[key]={r:r?Math.max(1,r.b):0,w:w?Math.max(1,w.b):0,j:Array.from({length:Math.max(1,Math.min(3,top))},(_,i)=>d-i).reverse()}}}
+let ref=null,remote=null,busy=false,timer=0;
 function save(){keep('sm-state',S);push()}
 function push(){if(!ref||remote===null)return;clearTimeout(timer);timer=setTimeout(async()=>{
   if(busy)return push();const c=canon(S);if(c===remote)return;busy=true;
@@ -72,7 +83,7 @@ async function connect(onChange){
   if(!window.claude?.use)return;setSync('wait');
   try{const[db,user]=await Promise.all([claude.use('db'),claude.use('user')]);const id=await user?.id();if(!db||!id)return setSync('local');
     const slow=setTimeout(()=>setSync('err'),10000);ref=db.doc(`data/users/${id}/progress`);
-    ref.onSnapshot(s=>{if(s.metadata.hasPendingWrites)return;const d=s.exists?s.data():{},before=canon(S);S=merge(S,d);backfill();keep('sm-state',S);
+    ref.onSnapshot(s=>{if(s.metadata.hasPendingWrites)return;const d=s.exists?s.data():{},before=canon(S);S=merge(S,d);backfill();seed();keep('sm-state',S);
       if(!s.metadata.fromCache){clearTimeout(slow);remote=s.exists?canon(d):'';setSync('ok');if(canon(S)!==remote)push()}
       if(canon(S)!==before)onChange()},()=>{clearTimeout(slow);ref=null;setSync('err')})
   }catch{setSync('local')}}
@@ -97,16 +108,22 @@ function grade(id,ok,drill){const t=day(),c=S.cards[id]||{b:0,d:t,x:0,t:0};
   else if(t>=c.d){const b=Math.min(6,c.b+1);S.cards[id]={b,d:t+GAP[b],x:c.x,t:Date.now()}}}
 const due=(t=day())=>Object.keys(S.cards).filter(k=>S.cards[k].d<=t&&cardOf(k)).sort((a,b)=>S.cards[a].d-S.cards[b].d||S.cards[a].b-S.cards[b].b);
 const mastery=k=>{const r=S.cards['r'+k],w=S.cards['w'+k];return r||w?((r?.b||0)+(w?w.b:r.b))/12:0};
-// Étoiles : 0 à 5, moitié lecture, moitié écriture
-const five=(a,b)=>{const r=S.cards[a],w=S.cards[b];return r||w?Math.floor(((r?Math.min(5,r.b):0)+(w?Math.min(5,w.b):0))/2):0};
-const star5=k=>five('r'+k,'w'+k), word5=w=>five('m'+w.k,'e'+w.k);
+// Étoiles : cinq preuves, une étoile chacune. Une étoile gagnée ne se perd jamais.
+const PROOF=[['Lu une fois',c=>c.r>0],['Écrit une fois',c=>c.w>0],['Quatre réussites en tout',c=>c.r+c.w>=4],['Réussi un deuxième jour',c=>c.j.length>1],['Réussi un troisième jour',c=>c.j.length>2]];
+const NIL={r:0,w:0,j:[]}, starOf=key=>PROOF.filter(p=>p[1](S.sk[key]||NIL)).length;
+const star5=k=>starOf('k'+k), word5=w=>starOf('m'+w.k);
+let onStar=()=>{};// rempli par app.js
+function win(id){const t=id[0],k=id.slice(1),key='rw'.includes(t)&&INFO[k]?'k'+k:'me'.includes(t)&&WBY[k]?'m'+k:'';if(!key)return;
+  const c=S.sk[key]||={r:0,w:0,j:[]},was=starOf(key),f=t==='r'||t==='m'?'r':'w',d=day();if(c[f]<9)c[f]++;if(c.j.length<3&&!c.j.includes(d))c.j.push(d);const n=starOf(key);if(n>was)onStar(key,n,n-was)}
 const signs=l=>learned(l).filter(k=>INFO[k].row!=='tt');
 const isDue=k=>['r'+k,'w'+k].some(c=>S.cards[c]&&S.cards[c].d<=day());
 const errs=k=>(S.cards['r'+k]?.x||0)+(S.cards['w'+k]?.x||0);
-// À retravailler : signes déjà ratés et encore à 0 ou 1 étoile, les plus fragiles d'abord
-const fragile=l=>signs(l).filter(k=>errs(k)&&star5(k)<=1).sort((a,b)=>star5(a)-star5(b)||errs(b)-errs(a));
+// À retravailler : signes ratés dernièrement, pas encore rattrapés
+const shaky=k=>['r','w'].some(t=>{const c=S.cards[t+k];return c&&c.x>0&&(c.b===0||c.x>2&&c.b===1)});
+const fragile=l=>signs(l).filter(shaky).sort((a,b)=>star5(a)-star5(b)||errs(b)-errs(a));
 const weakest=n=>uniq([...fragile(),...signs().sort((a,b)=>star5(a)-star5(b)||errs(b)-errs(a))]).slice(0,n);
-const WORDS=WORD_SETS.flatMap((s,i)=>s[2].map(w=>({k:w[0],fr:w[1],say:w[2]||w[0],set:i}))), WBY=Object.fromEntries(WORDS.map(w=>[w.k,w]));
+const WORDS=WORD_SETS.flatMap((s,i)=>s[2].map(w=>({k:w[0],fr:w[1],say:w[2]||w[0],set:i}))), WBY=Object.fromEntries([...VOC,...WORDS].map(w=>[w.k,w]));
+backfill();seed();
 const phr=(l,i,j)=>{const p=(l==='p'?PHRASES[i][3]:TRAVEL[i][2])[j];return p&&{id:`${l}${i}.${j}`,jp:p[0],fr:p[1],say:p[2],l,i}};
 const phrs=(l,i)=>(l==='p'?PHRASES[i][3]:TRAVEL[i][2]).map((_,j)=>phr(l,i,j));
 function cardOf(id){const t=id[0],r=id.slice(1);if(t==='r'||t==='w')return INFO[r]&&{t,k:r};if(t==='m'||t==='e')return WBY[r]&&{t,w:WBY[r]};
@@ -119,7 +136,9 @@ let VOICE=null,TTS=null;
 const loadVoice=()=>{try{const v=speechSynthesis.getVoices().filter(x=>/^ja/i.test(x.lang));VOICE=v.find(x=>/natural|online|google|premium|enhanced/i.test(x.name))||v[0]||null}catch{}};
 loadVoice();try{speechSynthesis.addEventListener('voiceschanged',loadVoice)}catch{}
 window.claude?.use?.('tts').then(t=>TTS=t,()=>{});
-const canHear=()=>SET.voice&&!!(VOICE||TTS);
+let MUTE=false;// « je ne peux pas écouter maintenant » : seulement jusqu'à la prochaine ouverture
+const canHear=()=>SET.voice&&!MUTE&&!!(VOICE||TTS);
+const voiceReady=async()=>{for(let i=0;i<15&&!(VOICE||TTS);i++){loadVoice();await new Promise(k=>setTimeout(k,100))}return canHear()};
 // La voix ne passe jamais avant la réponse, sauf si l'écoute EST la question. speak() se résout quand la lecture est finie.
 let voiceNo=0;
 function hush(){voiceNo++;try{speechSynthesis.cancel()}catch{}try{Promise.resolve(TTS?.stop?.()).catch(()=>{})}catch{}duck(false)}
@@ -139,6 +158,9 @@ function decoys(k,pool,n,key){// d'abord les signes qui se ressemblent, puis la 
   const mates=CONFUSE.filter(g=>g.includes(k)).join('');const same=pool.filter(x=>x!==k&&key(x)!==key(k)&&INFO[x].line===INFO[k].line);
   const a=shuf(same.filter(x=>mates.includes(x))).slice(0,2),b=shuf(same.filter(x=>INFO[x].row===INFO[k].row)),c=shuf(same);
   const o=[],seen=new Set([key(k)]);for(const x of[...a,...b.slice(0,1),...c,...b])if(o.length<n&&!seen.has(key(x))){seen.add(key(x));o.push(x)}return o}
+// Mauvaises réponses d'un mot à lire : même longueur, à l'œil et en lettres, avec des signes communs
+function nearWords(w,list){const r=romaji(w.k),d=x=>3*Math.abs(x.k.length-w.k.length)+2*Math.abs(romaji(x.k).length-r.length)-2*[...x.k].filter(c=>w.k.includes(c)).length+Math.random();
+  const seen=new Set([r]),l=list.map(x=>[d(x),romaji(x.k)]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]).filter(x=>!seen.has(x)&&seen.add(x));return shuf(l.slice(0,6)).slice(0,3)}
 const mk=(o,good,bad)=>{const opts=shuf([good,...bad]);return{t:'choose',...o,opts,a:opts.indexOf(good)}};
 const X={
   read:(k,pool)=>mk({ask:'Comment se lit ce signe ?',big:k,ja:1,say:k,cards:['r'+k]},rom(k),decoys(k,pool,3,rom).map(rom)),
@@ -147,8 +169,12 @@ const X={
   trace:k=>k.length>1?{t:'write',ask:'Écris ce son de mémoire',big:rom(k),k,say:k,dict:1,cards:['w'+k]}:{t:'trace',mode:'mem',k,cards:['w'+k]},
   pairs:(ks)=>({t:'pairs',items:ks.map(k=>[k,rom(k)])}),
   twin:(k)=>{const h=toHira(k);return mk({ask:'Quel hiragana a le même son ?',big:k,ja:1,optJa:1,say:k,cards:['r'+k]},h,decoys(h,learned('h').filter(x=>x.length===h.length),3,rom))},
-  spell:(w)=>{const all=WORDS.filter(x=>x.k!==w.k&&romaji(x.k)!==romaji(w.k));const near2=all.sort((a,b)=>Math.abs(a.k.length-w.k.length)-Math.abs(b.k.length-w.k.length)||(b.k[0]===w.k[0])-(a.k[0]===w.k[0])).slice(0,8);
-    return mk({ask:'Déchiffre ce mot',big:w.k,ja:1,md:1,say:w.say,note:`C’est le mot « ${w.fr} ».`,cards:[]},romaji(w.k),shuf(near2).slice(0,3).map(x=>romaji(x.k)))},
+  spell:w=>mk({ask:'Déchiffre ce mot',big:w.k,ja:1,md:1,say:w.say,note:`C’est le mot « ${w.fr} ».`,cards:[]},romaji(w.k),nearWords(w,WORDS)),
+  // un petit mot à lire, à composer ou à écrire ; son dessin apparaît à l'encre
+  vivid:(w,how='read')=>{const base={t:'vivid',how,k:w.k,star:['m'+w.k,...[...w.k].filter(c=>INFO[c]).map(c=>'r'+c)]};
+    if(how==='write')return{...base,star:['e'+w.k,...[...w.k].filter(c=>INFO[c]).map(c=>'w'+c)]};
+    if(how==='build')return{...base,star:['e'+w.k],tiles:X.build(w).tiles};
+    const good=romaji(w.k),opts=shuf([good,...nearWords(w,[...VOC,...WORDS].filter(x=>/[ァ-ヶ]/.test(x.k)===/[ァ-ヶ]/.test(w.k)))]);return{...base,opts,a:opts.indexOf(good)}},
   mean:(p,pool)=>mk({ask:'Que veut dire ceci ?',big:p.jp||p.k,ja:1,md:1,aid:1,say:p.say,one:1,cards:[p.id||'m'+p.k]},p.fr,frs(p,pool)),
   hearM:(p,pool)=>canHear()?mk({ask:'Écoute. Qu’est-ce que cela veut dire ?',snd:p.say,one:1,reveal:p.jp||p.k,cards:[p.id||'m'+p.k]},p.fr,frs(p,pool)):X.mean(p,pool),
   toJp:(p,pool)=>mk({ask:'Comment le dit-on ?',big:p.fr,sm:1,optJa:1,mid:1,aid:1,one:!!p.jp,say:p.say,after:1,cards:[p.id||'m'+p.k]},p.jp||p.k,shuf(pool.filter(x=>x.fr!==p.fr)).slice(0,3).map(x=>x.jp||x.k)),
@@ -162,26 +188,31 @@ const X={
 const BAD={は:['を','に','で'],も:['を','に','で'],が:['を','で','の'],を:['に','で','の'],に:['を','が','の'],で:['を','が','か'],の:['を','に','で'],か:['を','に','が']};
 const frs=(p,pool)=>shuf(uniq(pool.map(x=>x.fr).filter(f=>f!==p.fr))).slice(0,3);
 const inter=(...ls)=>shuf(ls.flat().filter(Boolean));
+// mots de l'imagier lisibles avec ces signes ; kata = true, false ou rien (les deux)
+const vocOf=(set=KNOWN,kata)=>VOC.filter(w=>[...w.k].every(c=>set.has(c))&&(kata==null||/[ァ-ヶ]/.test(w.k)===kata));
+// d'abord les mots qui contiennent un signe du niveau, puis les moins connus
+const someVoc=(n,set,kata,K=[])=>shuf(vocOf(set,kata)).sort((a,b)=>K.some(k=>b.k.includes(k))-K.some(k=>a.k.includes(k))||starOf('m'+a.k)-starOf('m'+b.k)).slice(0,n);
+const vivids=(n,set,kata,K)=>someVoc(n,set,kata,K).map((w,i)=>X.vivid(w,starOf('m'+w.k)<1?'read':starOf('m'+w.k)<2?(i%2?'build':'write'):['write','read','build'][i%3]));
 const readable=()=>WORDS.filter(w=>[...w.k].every(c=>KNOWN.has(c)));
 function chunks(a){const o=[];let c=[];const last=a.at(-1)==='か'?a.length-2:a.length-1;
   a.forEach((x,i)=>{c.push(x);const adv=/^(あした|きのう)$/.test(x);if((/^[はがをにでも]$/.test(x)||adv)&&i<last){o.push(c.join(''));c=[]}});return{head:o.sort().join(),tail:c.join('')}}
 function sameSentence(a,b){if(a.join()===b.join())return true;if(/^(はい|いいえ)$/.test(b[0]))return false;const x=chunks(a),y=chunks(b);return x.head===y.head&&x.tail===y.tail}
 
 function build(v){
-  const K=v.row?.[2].map(x=>x[0]),q=[],prevK=()=>learned(v.line).filter(k=>!K.includes(k)),r='r',id=k=>'r'+k,wid=k=>'w'+k;
+  const K=v.row?.[2].map(x=>x[0]),kata=v.line==='k',all=new Set([...KNOWN,...(K||[]).join('')]),q=[],prevK=()=>learned(v.line).filter(k=>!K.includes(k)),r='r',id=k=>'r'+k,wid=k=>'w'+k;
   if(v.kind==='kanaA'){const seen=[];
     q.push({t:'lesson',title:v.title,html:v.row[3]});
     K.forEach((k,i)=>{seen.push(k);q.push({t:'intro',k});if(i&&(i%2||i===K.length-1))q.push(X.read(seen[i%2?i-1:i],seen),X.find(k,seen))});
-    q.push(...shuf(K).map(k=>X.hear(k,K)),...shuf(K).map(X.trace),X.pairs(shuf(K)),...shuf(K).map(k=>X.read(k,K)))}
+    q.push(...shuf(K).map(k=>X.hear(k,K)),...shuf(K).map(X.trace),...shuf(K).slice(0,3).map(k=>X.read(k,K)),...vivids(3,all,kata,K))}
   if(v.kind==='kanaB'){const P=prevK(),pool=[...P,...K];
     q.push(...inter(K.map(k=>X.hear(k,pool)),K.map(X.trace),P.length?[]:K.map(k=>X.read(k,pool)),pick(P,5,id).map((k,i)=>i%2?X.read(k,pool):X.find(k,pool)),pick(P,4,wid).map(X.trace),
-      v.line==='k'?K.filter(k=>learned('h').includes(toHira(k))).slice(0,3).map(X.twin):[],shuf(readable().filter(w=>/[ァ-ヶ]/.test(w.k)===(v.line==='k'))).slice(0,3).map(X.spell)));
+      v.line==='k'?K.filter(k=>learned('h').includes(toHira(k))).slice(0,3).map(X.twin):[],vivids(3,all,kata,K)));
     q.splice(q.length>>1,0,X.pairs(uniq([...shuf(K).slice(0,3),...shuf(P)]).filter((k,i,a)=>a.findIndex(x=>rom(x)===rom(k))===i).slice(0,5)))}
   if(v.kind==='kanaX'){const P=prevK(),pool=v.row[0]==='tt'?K:[...P,...K];
-    q.push({t:'set',title:v.title,html:v.row[3],ks:K},...shuf(K).map(k=>X.read(k,pool)),...inter(K.map(k=>X.hear(k,pool)),shuf(K).filter(k=>k.length<4).slice(0,4).map(X.trace),pick(P,4,id).map(k=>X.read(k,P)),pick(P,3,wid).map(X.trace),shuf(readable()).slice(0,2).map(X.spell)))}
+    q.push({t:'set',title:v.title,html:v.row[3],ks:K},...shuf(K).map(k=>X.read(k,pool)),...inter(K.map(k=>X.hear(k,pool)),shuf(K).filter(k=>k.length<4).slice(0,4).map(X.trace),pick(P,4,id).map(k=>X.read(k,P)),pick(P,3,wid).map(X.trace),vivids(2,all,kata,K)))}
   if(v.kind==='test'&&(v.line==='h'||v.line==='k')){const upto=inLine(v.line).filter(x=>x.row&&x.stage<=v.stage&&x.kind!=='kanaB'),P=uniq(upto.flatMap(x=>x.row[2].map(y=>y[0]))),now=uniq(upto.filter(x=>x.stage===v.stage).flatMap(x=>x.row[2].map(y=>y[0]))),big=v.stage>=4;
     const mix=n=>uniq([...pick(now,Math.ceil(n*.6),id),...pick(P,n,id)]).slice(0,n);
-    q.push({t:'sprint',items:mix(big?20:14).map(k=>{const e=X.read(k,P);return{k,opts:e.opts,a:e.a}})},...inter(mix(big?8:6).filter(k=>k.length<4).map(X.trace),mix(5).map(k=>X.hear(k,P)),shuf(readable()).slice(0,2).map(X.spell)))}
+    q.push({t:'sprint',items:mix(big?20:14).map(k=>{const e=X.read(k,P);return{k,opts:e.opts,a:e.a}})},...inter(mix(big?8:6).filter(k=>k.length<4).map(X.trace),mix(5).map(k=>X.hear(k,P)),vivids(2,all,kata,now)))}
   const W=i=>WORDS.filter(w=>w.set===i),mid=w=>'m'+w.k,eid=w=>'e'+w.k;
   if(v.kind==='m1'||v.kind==='m2'){const all=W(v.set),n=v.kind==='m1'?all.slice(0,5):all.slice(5),P=[...WORDS.filter(w=>w.set<v.set),...(v.kind==='m2'?all.slice(0,5):[])],pool=uniq([...all,...P]);
     n.forEach((w,i)=>{q.push({t:'meet',jp:w.k,fr:w.fr,say:w.say});if(i%2)q.push(X.mean(n[i-1],all),X.toJp(w,all))});
@@ -201,34 +232,46 @@ function build(v){
   if(v.kind==='test'&&(v.line==='p'||v.line==='v')){const l=v.line,A=Array.from({length:(v.stage+1)*4},(_,i)=>phrs(l,i)).flat(),pid=p=>p.id;
     if(l==='v')q.push({t:'dialog',i:v.stage*4+(Math.random()*4|0)});
     q.push(...inter(pick(A.filter(p=>p.jp.includes(' ')),l==='p'?8:4,pid).map(X.order),pick(A,5,pid).map(p=>X.hearM(p,A)),l==='p'?pick(A,5,pid).map(X.cloze):pick(A,5,pid).map(p=>X.toJp(p,A))))}
+  // un jeu vient couper chaque niveau, jamais le même deux fois de suite
+  if(v.kind!=='test'){const g=levelGame(v,K);if(g)q.splice(Math.ceil(q.length*(v.kind==='kanaA'?.85:.6)),0,g)}
   return q}
-function buildReview(n=20){
-  return due().slice(0,n).map(id=>{const c=cardOf(id),h=Math.random()<.5;
+const ask=id=>{const c=cardOf(id),h=Math.random()<.5;
     if(c.t==='r'){const l=uniq([...learned(INFO[c.k].line),...rowOf(c.k)]);return h?X.read(c.k,l):X.hear(c.k,l)}
     if(c.t==='w')return X.trace(c.k);
     if(c.t==='m')return h?X.hearM(c.w,WORDS):X.toJp(c.w,WORDS);if(c.t==='e')return h?X.write(c.w):X.build(c.w);
-    const pool=phrs(c.t,c.p.i);return h&&c.p.jp.includes(' ')?X.order(c.p):X.hearM(c.p,pool)}).sort(()=>Math.random()-.5)}
+    const pool=phrs(c.t,c.p.i);return h&&c.p.jp.includes(' ')?X.order(c.p):X.hearM(c.p,pool)};
+function buildReview(n=20){return shuf(due().slice(0,n).map(ask))}
 const rowOf=k=>rowsOf(INFO[k].line).flat().find(r=>r[0]===INFO[k].row)[2].map(x=>x[0]);
 // Entraînement ciblé : chaque signe est tracé, lu, entendu puis tracé à nouveau
 function buildDrill(ks){const pool=uniq([...signs(),...ks.flatMap(rowOf)]);
   return[...shuf(ks).map(X.trace),...inter(ks.map(k=>X.read(k,pool.filter(x=>INFO[x].line===INFO[k].line))),ks.map(k=>X.hear(k,pool.filter(x=>INFO[x].line===INFO[k].line)))),...shuf(ks).map(X.trace)]}
-const buildTrace=()=>uniq([...pick(signs(),10,k=>'w'+k)]).map(X.trace);
-const buildEar=()=>{const p=signs();return pick(p,10,k=>'r'+k).map(k=>X[canHear()?'hear':'find'](k,p.filter(x=>INFO[x].line===INFO[k].line)))};
+const buildTrace=()=>ten('w').map(a=>X.trace(a[0]));
+// Toujours dix questions, même avec cinq signes connus : sinon la mission ne pourrait pas se finir
+const ten=(t='r')=>{const p=signs();let o=[];while(p.length&&o.length<10)o=[...o,...pick(p,10-o.length,k=>t+k)];return o.map(k=>[k,p.filter(x=>INFO[x].line===INFO[k].line)])};
+const buildEar=()=>ten().map(a=>X[canHear()?'hear':'find'](...a));
+const buildRead=()=>ten().map((a,i)=>X[i%2?'find':'read'](...a));
+const buildWords=()=>vivids(8,KNOWN);
 
 // ---------- chaque jour : missions, tampon, série ----------
 const QUEST={
-  rev:{t:n=>`Arroser le jardin : ${n} carte${n>1?'s':''} à revoir`,go:'Arroser'},
-  fix:{t:n=>`Retravailler ${n} signes fragiles`,go:'S’entraîner'},
+  cl:{t:n=>`Servir ${n} client${n>1?'s':''} au salon de thé`,go:'Servir'},
+  rev:{t:n=>`Réviser ${n} carte${n>1?'s':''} au salon de thé`,go:'Servir'},
+  gm:{t:()=>'Jouer à un jeu de la fête',go:'Jouer'},
+  wd:{t:n=>`Lire ou écrire ${n} petits mots`,go:'Lire'},
+  fix:{t:n=>`Lire et tracer ${n} signes à renforcer`,go:'S’entraîner'},
   tr:{t:n=>`Tracer ${n} signes de mémoire`,go:'Tracer'},
   ear:{t:n=>`Reconnaître ${n} sons à l’oreille`,go:'Écouter'},
-  rd:{t:n=>`Lire ${n} signes sans erreur`,go:'Lire'},
+  rd:{t:n=>`Lire ${n} signes`,go:'Lire'},
   lv:{t:n=>n>1?`Réussir ${n} niveaux`:'Réussir un niveau',go:'Partir'}};
 const logSum=(k,t=day())=>Object.values(S.log[t]||{}).reduce((s,d)=>s+(d[k]||0),0);
-function bump(k,n=1){const d=(S.log[day()]||={})[DEV]||={};d[k]=(d[k]||0)+n}
+let onQuest=()=>{};// rempli par app.js : montre l'avancée tout de suite
+function bump(k,n=1){if(!n)return;const d=(S.log[day()]||={})[DEV]||={},was=logSum(k);d[k]=(d[k]||0)+n;const g=S.quest[day()]?.l.map(q=>q.split(':')).find(q=>q[0]===k);if(g&&was<+g[1])onQuest(k,Math.min(+g[1],was+n),+g[1])}
 function quests(){const t=day();
   if(!S.quest[t]){const n=signs().length,d=due().length,l=[];
-    if(n<5)l.push('lv:2','tr:5',canHear()?'ear:5':'rd:10');
-    else{if(d>=3)l.push(`rev:${Math.min(15,d)}`);l.push('fix:3');if(l.length<2)l.push(t%2&&canHear()?'ear:8':'tr:8');l.push('lv:1')}
+    const w=vocOf().length>4,go=LINES.some(x=>nextOf(x.id));
+    if(n<5)l.push('lv:1','tr:5','rd:10');
+    // une mission au salon, une d'entraînement qui change chaque jour, une pour avancer ou jouer
+    else{l.push(`cl:${Math.max(1,Math.min(3,Math.ceil(d/3)||1))}`);l.push(['ear:8','tr:8',w?'wd:5':'rd:10','fix:3'][t%4]);l.push(go&&t%3?'lv:1':'gm:1')}
     S.quest={[t]:{t:Date.now(),l}}}
   return S.quest[t].l.map(q=>{const[k,g]=q.split(':');return{k,g:+g,n:Math.min(+g,logSum(k)),done:logSum(k)>=+g,txt:QUEST[k].t(+g),go:QUEST[k].go}})}
 // Donne le tampon du jour (1), puis le tampon doré (2) ; renvoie le nouveau tampon, sinon 0
@@ -240,4 +283,4 @@ function streak(){const t=day(),ds=Object.keys(S.stamps).map(Number).filter(d=>d
   return{n,rest,best,used,at,total:ds.length}}
 const RARE={7:'七',30:'月',100:'百'};
 // Exigence du tracé : monte avec la mémoire du signe, décalée par le réglage (0 souple, 1 normal, 2 strict)
-const strictOf=(k,test)=>Math.max(0,Math.min(1,.15+.13*Math.min(5,S.cards['w'+k]?.b||0)+(test?.25:0)+(SET.strict-1)*.3));
+const strictOf=(k,test)=>[-.4,.1,.55][SET.strict??1]+[.04,.06,.09][SET.strict??1]*star5(k)+(test?.08:0);
