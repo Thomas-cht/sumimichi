@@ -1,0 +1,14 @@
+# copies des anciennes versions (l'historique Git les contient déjà)
+versions/
+# progression personnelle : ne jamais la mettre en ligne
+*progression*.json
+sumimichi-*.json
+# notes et réglages propres à cet ordinateur
+CLAUDE.local.md
+.claude/
+.firebase/
+.firebaserc
+firebase*.json
+*.log
+node_modules/
+img-essai/

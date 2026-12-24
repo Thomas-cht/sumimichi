@@ -78,20 +78,25 @@ function seed(){for(const[id,c]of Object.entries(S.cards)){const t=id[0],k=id.sl
 // e = durée visée d'une étape (secondes), cl = clients par jour (au moins, au plus), g = longueur des missions, d = premières missions (tracer, lire)
 const PACE={5:{e:130,cl:[1,3],g:4,d:[3,4],n:'Une tasse de thé'},10:{e:240,cl:[2,4],g:6,d:[4,7],n:'Un trajet de métro'},20:{e:520,cl:[3,6],g:8,d:[5,10],n:'Une page d’écriture'},30:{e:1e9,cl:[4,8],g:10,et:2,d:[5,10],n:'Une soirée tranquille'}};
 const pace=()=>PACE[S.pace.m]||PACE[20];
-let ref=null,remote=null,busy=false,timer=0;
+let ref=null,remote=null,busy=false,timer=0,arret=null;
 function save(){keep('sm-state',S);push()}
-function push(){if(!ref||remote===null)return;clearTimeout(timer);timer=setTimeout(async()=>{
+function push(vite){if(!ref||remote===null)return;clearTimeout(timer);timer=setTimeout(async()=>{
   if(busy)return push();const c=canon(S);if(c===remote)return;busy=true;
-  try{await ref.set(JSON.parse(JSON.stringify(S)));remote=c;setSync('ok')}catch(e){setSync('err');if(e?.code==='unavailable'||e?.code==='resource_exhausted')setTimeout(push,8000+Math.random()*4000)}busy=false},900)}
+  try{await ref.set(JSON.parse(JSON.stringify(S)));remote=c;setSync('ok')}catch(e){setSync('err');if(e?.code==='unavailable'||e?.code==='resource_exhausted')setTimeout(push,8000+Math.random()*4000)}busy=false},vite===true?0:900)}
+// on quitte la page : ce qui attend part tout de suite, pour le retrouver sur l'autre appareil
+document.addEventListener('visibilitychange',()=>{if(document.hidden)push(true)});
 function setSync(s){sync=s;const e=$('#sync');if(e)e.textContent=syncText()}
 const syncText=()=>({local:'Progression enregistrée sur cet appareil seulement.',wait:'Connexion à ta sauvegarde…',ok:'Progression synchronisée entre tes appareils.',err:'Synchronisation interrompue. Ta progression reste enregistrée sur cet appareil.'})[sync];
-async function connect(onChange){
-  if(!window.claude?.use)return;setSync('wait');
-  try{const[db,user]=await Promise.all([claude.use('db'),claude.use('user')]);const id=await user?.id();if(!db||!id)return setSync('local');
-    const slow=setTimeout(()=>setSync('err'),10000);ref=db.doc(`data/users/${id}/progress`);
-    ref.onSnapshot(s=>{if(s.metadata.hasPendingWrites)return;const d=s.exists?s.data():{},before=canon(S);S=merge(S,d);backfill();seed();keep('sm-state',S);
+// Suit une sauvegarde en ligne : on réunit ce qui arrive avec l'appareil, puis on renvoie le tout
+function suivre(doc,onChange){lacher();const slow=setTimeout(()=>setSync('err'),10000);ref=doc;setSync('wait');
+  const a=ref.onSnapshot(s=>{if(ref!==doc||s.metadata.hasPendingWrites)return;const d=s.exists?s.data():{},before=canon(S);S=merge(S,d);backfill();seed();keep('sm-state',S);
       if(!s.metadata.fromCache){clearTimeout(slow);remote=s.exists?canon(d):'';setSync('ok');if(canon(S)!==remote)push()}
-      if(canon(S)!==before)onChange()},()=>{clearTimeout(slow);ref=null;setSync('err')})
+      if(canon(S)!==before)onChange()},()=>{clearTimeout(slow);if(ref===doc){ref=null;setSync('err')}});arret=()=>{clearTimeout(slow);if(typeof a==='function')a()}}
+function lacher(){arret?.();clearTimeout(timer);arret=ref=remote=null;setSync('local')}
+async function connect(onChange){
+  if(!window.claude?.use)return NUAGE.ecoute(doc=>doc?suivre(doc,onChange):lacher());setSync('wait');
+  try{const[db,user]=await Promise.all([claude.use('db'),claude.use('user')]);const id=await user?.id();if(!db||!id)return setSync('local');
+    suivre(db.doc(`data/users/${id}/progress`),onChange)
   }catch{setSync('local')}}
 
 const stars=id=>S.levels[id]?.s||0, done=id=>stars(id)>0;
