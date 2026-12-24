@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Sumimichi, japonais à l’encre</title>
+<meta name="claude:search" content="Application en français pour apprendre le japonais depuis zéro. On trace les hiragana et les katakana trait par trait, puis on écrit des mots, on construit des phrases et on joue des scènes de voyage sur cinq lignes de train au choix, avec étoiles, révisions espacées et album de signes. Décor d’estampe bleue à l’encre. Jeu éducatif, cours de kana, cousin de Wagotabi ou Duolingo.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"><a href="#carte" class="logo"><i lang="ja">墨</i>Sumimichi</a>
+<nav aria-label="Principal"><a href="#carte">Voyage</a><a href="#album">Album</a><a href="#reviser">Réviser</a><a href="#reglages">Réglages</a></nav></header>
+<main id="app"><p class="wrap">Le carnet s’ouvre…</p></main>
+<svg id="lab" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
+<script src="strokes.js"></script>
+<script src="data.js"></script>
+<script src="trace.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
