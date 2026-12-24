@@ -44,7 +44,7 @@ const inLine=l=>LV.filter(v=>v.line===l);
 // ---------- état et sauvegarde ----------
 const DEV=(()=>{try{let d=localStorage.getItem('sm-dev');if(!d)localStorage.setItem('sm-dev',d=Math.random().toString(36).slice(2,8));return d}catch{return'x'}})();
 // sk = réussites par signe (étoiles), coin = pièces gagnées par appareil, own/put = objets achetés/posés, gift = cadeaux ouverts, lost = souvenirs trouvés, rec = records, pic = imagier, loc = ville où l'on est
-const blank=()=>({levels:{},cards:{},days:{},log:{},stamps:{},quest:{},cat:{n:'',t:0},sk:{},coin:{},own:{},put:{},gift:{},lost:{},rec:{},pic:{},loc:{p:'',t:0}});
+const blank=()=>({levels:{},cards:{},days:{},log:{},stamps:{},quest:{},cat:{n:'',t:0},sk:{},coin:{},own:{},put:{},gift:{},lost:{},rec:{},pic:{},loc:{p:'',t:0},part:{},pace:{m:0,t:0}});
 let S=blank(), SET={voice:true,romaji:false,rate:.85,strict:1,amb:false,train:true}, sync='local';
 const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}}, keep=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v))}catch{}};
 Object.assign(S,read('sm-state')||{});Object.assign(SET,read('sm-set')||{});
@@ -62,6 +62,8 @@ function merge(a,b={}){// réunit deux appareils : meilleure note, carte la plus
     for(const f of['own','gift','lost','pic'])for(const k of Object.keys(src[f]||{}))o[f][k]=1;
     for(const[k,v]of Object.entries(src.put||{}))if(Array.isArray(v)&&(!o.put[k]||num(v[1])>o.put[k][1]))o.put[k]=[v[0]?1:0,num(v[1])];
     if(num(src.loc?.t)>o.loc.t)o.loc={p:String(src.loc.p||''),t:num(src.loc.t)};
+    if(num(src.pace?.t)>o.pace.t&&PACE[src.pace.m])o.pace={m:+src.pace.m,t:num(src.pace.t)};
+    for(const[k,v]of Object.entries(src.part||{}))if(BY[k]&&num(v?.t)>num(o.part[k]?.t))o.part[k]=v;
     if(num(src.cat?.t)>o.cat.t)o.cat={n:String(src.cat.n||'').slice(0,14),t:num(src.cat.t)};
     for(const[k,v]of Object.entries(src.log||{}))if(+k>=day()-14){const c=o.log[k]||={};for(const[d,m]of Object.entries(v)){const e=c[d]||={};for(const[x,n]of Object.entries(m))e[x]=Math.max(e[x]||0,num(n))}}
     for(const[k,v]of Object.entries(src.levels||{}))if(BY[k]){const c=o.levels[k]||{s:0,v:0};o.levels[k]={s:Math.max(c.s,num(v.s)),v:Math.max(c.v,num(v.v))}}
@@ -72,6 +74,10 @@ function merge(a,b={}){// réunit deux appareils : meilleure note, carte la plus
 function seed(){for(const[id,c]of Object.entries(S.cards)){const t=id[0],k=id.slice(1),key='rw'.includes(t)&&INFO[k]?'k'+k:'me'.includes(t)&&WBY[k]?'m'+k:'';if(!key||S.sk[key])continue;
   const[a,b]=key[0]==='k'?['r','w']:['m','e'],r=S.cards[a+k],w=S.cards[b+k],top=Math.max(r?.b||0,w?.b||0),d=day(new Date(Math.max(r?.t||0,w?.t||0)||Date.now()));
   S.sk[key]={r:r?Math.max(1,r.b):0,w:w?Math.max(1,w.b):0,j:Array.from({length:Math.max(1,Math.min(3,top))},(_,i)=>d-i).reverse()}}}
+// ---------- le temps que l'on veut passer chaque jour ----------
+// e = durée visée d'une étape (secondes), cl = clients par jour (au moins, au plus), g = longueur des missions, d = premières missions (tracer, lire)
+const PACE={5:{e:130,cl:[1,3],g:4,d:[3,4],n:'Une tasse de thé'},10:{e:240,cl:[2,4],g:6,d:[4,7],n:'Un trajet de métro'},20:{e:520,cl:[3,6],g:8,d:[5,10],n:'Une page d’écriture'},30:{e:1e9,cl:[4,8],g:10,et:2,d:[5,10],n:'Une soirée tranquille'}};
+const pace=()=>PACE[S.pace.m]||PACE[20];
 let ref=null,remote=null,busy=false,timer=0;
 function save(){keep('sm-state',S);push()}
 function push(){if(!ref||remote===null)return;clearTimeout(timer);timer=setTimeout(async()=>{
@@ -96,7 +102,8 @@ function isOpen(v){const l=inLine(v.line),i=l.indexOf(v);
   return done(l[i-1].id)}
 const nextOf=l=>inLine(l).find(v=>!done(v.id)&&isOpen(v)&&!(v.kind==='test'&&inLine(l).some(x=>x.stage===v.stage&&x.kind!=='test'&&!done(x.id))))||null;
 // Signes déjà appris : niveaux réussis, ou étape validée par son épreuve
-function learned(line){const out=[];for(const v of LV){if(!v.row||(line&&v.line!==line)||v.kind==='kanaB')continue;if(done(v.id)||done(`${v.line}-t${v.stage+1}`))out.push(...v.row[2].map(x=>x[0]))}return out}
+function learned(line){const out=[];for(const v of LV){if(!v.row||(line&&v.line!==line)||v.kind==='kanaB')continue;if(done(v.id)||done(`${v.line}-t${v.stage+1}`))out.push(...v.row[2].map(x=>x[0]));
+  else out.push(...v.row[2].map(x=>x[0]).filter(k=>S.sk['k'+k]?.r&&S.sk['k'+k]?.w))}return out}// un signe déjà lu et déjà écrit compte aussi, même si son niveau n'est pas fini
 let KNOWN=new Set();
 function refresh(){KNOWN=new Set(learned().join(''));if([...KNOWN].length&&KNOWN.has('ガ'))KNOWN.add('ー')}
 
@@ -177,7 +184,7 @@ const X={
     const good=romaji(w.k),opts=shuf([good,...nearWords(w,[...VOC,...WORDS].filter(x=>/[ァ-ヶ]/.test(x.k)===/[ァ-ヶ]/.test(w.k)))]);return{...base,opts,a:opts.indexOf(good)}},
   mean:(p,pool)=>mk({ask:'Que veut dire ceci ?',big:p.jp||p.k,ja:1,md:1,aid:1,say:p.say,one:1,cards:[p.id||'m'+p.k]},p.fr,frs(p,pool)),
   hearM:(p,pool)=>canHear()?mk({ask:'Écoute. Qu’est-ce que cela veut dire ?',snd:p.say,one:1,reveal:p.jp||p.k,cards:[p.id||'m'+p.k]},p.fr,frs(p,pool)):X.mean(p,pool),
-  toJp:(p,pool)=>mk({ask:'Comment le dit-on ?',big:p.fr,sm:1,optJa:1,mid:1,aid:1,one:!!p.jp,say:p.say,after:1,cards:[p.id||'m'+p.k]},p.jp||p.k,shuf(pool.filter(x=>x.fr!==p.fr)).slice(0,3).map(x=>x.jp||x.k)),
+  toJp:(p,pool)=>mk({ask:'Comment le dit-on ?',big:p.fr,sm:1,optJa:1,mid:1,aid:1,one:!!p.jp,mot:p.jp?'':p.k,say:p.say,after:1,cards:[p.id||'m'+p.k]},p.jp||p.k,shuf(pool.filter(x=>x.fr!==p.fr)).slice(0,3).map(x=>x.jp||x.k)),
   build:w=>{const c=[...w.k];const kata=/[ァ-ヶ]/.test(c[0]);const src=uniq(CONFUSE.filter(g=>c.some(x=>g.includes(x))).join('')+(kata?'アイスン':'あいのか')).filter(x=>!c.includes(x)&&/[ァ-ヶ]/.test(x)===kata);
     return{t:'build',ask:'Compose le mot',fr:w.fr,say:w.say,tiles:shuf([...c,...shuf(src).slice(0,3)]),ans:c,cards:['e'+w.k]}},
   write:w=>({t:'write',ask:'Écris le mot de mémoire',big:w.fr,k:w.k,say:w.say,cards:['e'+w.k]}),
@@ -200,10 +207,12 @@ function sameSentence(a,b){if(a.join()===b.join())return true;if(/^(はい|い�
 
 function build(v){
   const K=v.row?.[2].map(x=>x[0]),kata=v.line==='k',all=new Set([...KNOWN,...(K||[]).join('')]),q=[],prevK=()=>learned(v.line).filter(k=>!K.includes(k)),r='r',id=k=>'r'+k,wid=k=>'w'+k;
-  if(v.kind==='kanaA'){const seen=[];
+  // une rangée s'apprend en deux petits groupes : on les découvre, on les entend, on les trace, puis on mélange tout
+  if(v.kind==='kanaA'){const seen=[],G=K.length>3?[K.slice(0,3),K.slice(3)]:[K];
     q.push({t:'lesson',title:v.title,html:v.row[3]});
-    K.forEach((k,i)=>{seen.push(k);q.push({t:'intro',k});if(i&&(i%2||i===K.length-1))q.push(X.read(seen[i%2?i-1:i],seen),X.find(k,seen))});
-    q.push(...shuf(K).map(k=>X.hear(k,K)),...shuf(K).map(X.trace),...shuf(K).slice(0,3).map(k=>X.read(k,K)),...vivids(3,all,kata,K))}
+    for(const g of G){const a=q.length;g.forEach((k,i)=>{seen.push(k);q.push({t:'intro',k});if(seen.length>1&&(i%2||i===g.length-1))q.push(X.read(i?g[i-1]:k,[...seen]),X.find(k,[...seen]))});
+      q.push(...shuf(g).map(k=>X.hear(k,[...seen])),...shuf(g).map(X.trace));if(a>1)q[a].br=1}
+    const a=q.length;q.push(...shuf(K).slice(0,3).map(k=>X.read(k,K)),...vivids(3,all,kata,K));q[a].br=1}
   if(v.kind==='kanaB'){const P=prevK(),pool=[...P,...K];
     q.push(...inter(K.map(k=>X.hear(k,pool)),K.map(X.trace),P.length?[]:K.map(k=>X.read(k,pool)),pick(P,5,id).map((k,i)=>i%2?X.read(k,pool):X.find(k,pool)),pick(P,4,wid).map(X.trace),
       v.line==='k'?K.filter(k=>learned('h').includes(toHira(k))).slice(0,3).map(X.twin):[],vivids(3,all,kata,K)));
@@ -232,9 +241,16 @@ function build(v){
   if(v.kind==='test'&&(v.line==='p'||v.line==='v')){const l=v.line,A=Array.from({length:(v.stage+1)*4},(_,i)=>phrs(l,i)).flat(),pid=p=>p.id;
     if(l==='v')q.push({t:'dialog',i:v.stage*4+(Math.random()*4|0)});
     q.push(...inter(pick(A.filter(p=>p.jp.includes(' ')),l==='p'?8:4,pid).map(X.order),pick(A,5,pid).map(p=>X.hearM(p,A)),l==='p'?pick(A,5,pid).map(X.cloze):pick(A,5,pid).map(p=>X.toJp(p,A))))}
-  // un jeu vient couper chaque niveau, jamais le même deux fois de suite
-  if(v.kind!=='test'){const g=levelGame(v,K);if(g)q.splice(Math.ceil(q.length*(v.kind==='kanaA'?.85:.6)),0,g)}
-  return q}
+  return etapes(v,q,K)}
+// Durée estimée d'un exercice, en secondes
+const SEC={lesson:10,set:16,intro:42,choose:7,trace:15,pairs:24,sprint:50,meet:8,build:11,speak:10,dialog:60};
+const secs=e=>e.how==='write'||e.t==='write'?6+13*[...e.k].length:e.t==='vivid'?10:SEC[e.t]||50;
+// Coupe un niveau en étapes selon le temps choisi (rien n'est retiré), puis termine chaque étape par un jeu
+function etapes(v,q,K){const T=q.map(secs),tot=T.reduce((a,b)=>a+b,0),n=Math.max(1,Math.min(4,Math.round((tot+(v.kind==='test'?0:100))/(pace().e+50)))),cum=[0];T.forEach(x=>cum.push(cum.at(-1)+x));
+  const cuts=[];for(let j=1;j<n;j++){let b=0,low=1e9;for(let i=(cuts.at(-1)||0)+3;i<q.length-2;i++){if(/^(intro|meet|speak|lesson|set)$/.test(q[i-1].t))continue;const c=Math.abs(cum[i]-j*tot/n)-(q[i].br?45:0);if(c<low){low=c;b=i}}if(b)cuts.push(b)}
+  if(v.kind!=='test'){const deux=/^[hkm]$/.test(v.line),mid=q.findIndex((e,i)=>e.br&&i>q.length*.35),at=cuts.length?[...cuts,q.length]:deux?[mid>0?mid:Math.ceil(q.length*.55),q.length]:[Math.ceil(q.length*.6)],games=levelGames(v,K,at.map(i=>q.slice(0,i)));
+    at.map((i,j)=>[i,games[j]]).reverse().forEach(([i,g])=>{if(!g)return;q.splice(i,0,g);for(let c=0;c<cuts.length;c++)if(cuts[c]>=i)cuts[c]++})}
+  cuts.forEach((i,j)=>q[i].part=j+2);return q}
 const ask=id=>{const c=cardOf(id),h=Math.random()<.5;
     if(c.t==='r'){const l=uniq([...learned(INFO[c.k].line),...rowOf(c.k)]);return h?X.read(c.k,l):X.hear(c.k,l)}
     if(c.t==='w')return X.trace(c.k);
@@ -246,11 +262,12 @@ const rowOf=k=>rowsOf(INFO[k].line).flat().find(r=>r[0]===INFO[k].row)[2].map(x=
 function buildDrill(ks){const pool=uniq([...signs(),...ks.flatMap(rowOf)]);
   return[...shuf(ks).map(X.trace),...inter(ks.map(k=>X.read(k,pool.filter(x=>INFO[x].line===INFO[k].line))),ks.map(k=>X.hear(k,pool.filter(x=>INFO[x].line===INFO[k].line)))),...shuf(ks).map(X.trace)]}
 const buildTrace=()=>ten('w').map(a=>X.trace(a[0]));
-// Toujours dix questions, même avec cinq signes connus : sinon la mission ne pourrait pas se finir
-const ten=(t='r')=>{const p=signs();let o=[];while(p.length&&o.length<10)o=[...o,...pick(p,10-o.length,k=>t+k)];return o.map(k=>[k,p.filter(x=>INFO[x].line===INFO[k].line)])};
+// Toujours deux questions de plus que la mission du jour, même avec cinq signes connus ou si la durée vient de changer : sinon elle ne pourrait pas se finir
+const assez=()=>2+Math.max(pace().g,...(S.quest[day()]?.l||[]).map(q=>q.split(':')).filter(q=>/^(ear|tr|rd|wd)$/.test(q[0])).map(q=>+q[1]));
+const ten=(t='r')=>{const p=signs();let o=[];const m=assez();while(p.length&&o.length<m)o=[...o,...pick(p,m-o.length,k=>t+k)];return o.map(k=>[k,p.filter(x=>INFO[x].line===INFO[k].line)])};
 const buildEar=()=>ten().map(a=>X[canHear()?'hear':'find'](...a));
 const buildRead=()=>ten().map((a,i)=>X[i%2?'find':'read'](...a));
-const buildWords=()=>vivids(8,KNOWN);
+const buildWords=()=>vivids(assez(),KNOWN);
 
 // ---------- chaque jour : missions, tampon, série ----------
 const QUEST={
@@ -262,6 +279,7 @@ const QUEST={
   tr:{t:n=>`Tracer ${n} signes de mémoire`,go:'Tracer'},
   ear:{t:n=>`Reconnaître ${n} sons à l’oreille`,go:'Écouter'},
   rd:{t:n=>`Lire ${n} signes`,go:'Lire'},
+  et:{t:n=>n>1?`Terminer ${n} étapes de niveau`:'Terminer une étape d’un niveau',go:'Partir'},
   lv:{t:n=>n>1?`Réussir ${n} niveaux`:'Réussir un niveau',go:'Partir'}};
 const logSum=(k,t=day())=>Object.values(S.log[t]||{}).reduce((s,d)=>s+(d[k]||0),0);
 let onQuest=()=>{};// rempli par app.js : montre l'avancée tout de suite
@@ -269,9 +287,10 @@ function bump(k,n=1){if(!n)return;const d=(S.log[day()]||={})[DEV]||={},was=logS
 function quests(){const t=day();
   if(!S.quest[t]){const n=signs().length,d=due().length,l=[];
     const w=vocOf().length>4,go=LINES.some(x=>nextOf(x.id));
-    if(n<5)l.push('lv:1','tr:5','rd:10');
+    const P=pace(),g=P.g;
+    if(n<5)l.push('et:1','tr:'+P.d[0],'rd:'+P.d[1]);
     // une mission au salon, une d'entraînement qui change chaque jour, une pour avancer ou jouer
-    else{l.push(`cl:${Math.max(1,Math.min(3,Math.ceil(d/3)||1))}`);l.push(['ear:8','tr:8',w?'wd:5':'rd:10','fix:3'][t%4]);l.push(go&&t%3?'lv:1':'gm:1')}
+    else{l.push(`cl:${Math.max(1,Math.min(P.cl[0],3,Math.ceil(d/3)||1))}`);l.push(['ear:'+g,'tr:'+g,w?'wd:'+Math.ceil(g*.6):'rd:'+g,'fix:'+Math.min(3,g>>1)][t%4]);l.push(go&&t%3?'et:'+(P.et||1):'gm:1')}
     S.quest={[t]:{t:Date.now(),l}}}
   return S.quest[t].l.map(q=>{const[k,g]=q.split(':');return{k,g:+g,n:Math.min(+g,logSum(k)),done:logSum(k)>=+g,txt:QUEST[k].t(+g),go:QUEST[k].go}})}
 // Donne le tampon du jour (1), puis le tampon doré (2) ; renvoie le nouveau tampon, sinon 0

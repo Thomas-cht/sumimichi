@@ -1,7 +1,35 @@
 // Le déroulé d'une séance : l'exercice, la correction, la note, la fin.
 // ---------- déroulé ----------
 let RUN=null,keys=null,last=0;
-function start(id){const v=BY[id];if(!v||!isOpen(v))return;refresh();LASTLINE=v.line;keep('sm-line',v.line);run(newRun(id,build(v)))}
+function start(id,neuf){const v=BY[id];if(!v||!isOpen(v))return;refresh();LASTLINE=v.line;keep('sm-line',v.line);
+  if(!neuf&&enCours(id)){run(reprise(S.part[id]));toast('t-mi',`<span>On reprend à l’étape</span><b>${RUN.part} sur ${nbParts(RUN)}</b>`)}else run(newRun(id,build(v)))}
+// ---------- les étapes : un niveau long se fait en plusieurs fois ----------
+const nbParts=r=>r.q.reduce((m,e)=>Math.max(m,e.part||1),1);
+const enCours=id=>{const p=S.part[id];return Array.isArray(p?.q)&&p.i<p.q.length&&!!BY[id]};
+const partNo=id=>{const p=S.part[id];return p.q[p.i].part||p.part||1};
+// bornes de l'étape en cours : [numéro, nombre, début, fin]
+function borne(r){const d=r.q.map((e,i)=>e.part>1?i:-1).filter(i=>i>0),j=d.filter(i=>i<=r.i).length;return[j+1,d.length+1,j?d[j-1]:0,d[j]??r.q.length]}
+// Garde la place dans le niveau, pour reprendre un autre jour ou sur un autre appareil
+function garde(r){const{got,coins,lv,...x}=r;S.part[r.id]={...JSON.parse(JSON.stringify(x)),jour:day(),t:Date.now()};
+  Object.entries(S.part).filter(([,p])=>p.q).sort((a,b)=>b[1].t-a[1].t).slice(6).forEach(([k])=>{S.part[k]={t:Date.now()}})}
+// Un autre jour, on relit d'abord les signes déjà vus dans ce niveau
+function reprise(p){const r={...JSON.parse(JSON.stringify(p)),got:{},res:{},graded:[],won:{},max:p.i},e=r.q[r.i];r.part=e.part||p.part||1;
+  if(p.jour!==day()){const vus=uniq(r.q.slice(0,r.i).filter(x=>x.t==='intro').map(x=>x.k));
+    if(vus.length>1){const l=shuf(vus).slice(0,4).map((k,j)=>({...X[j%2?'find':'read'](k,vus),u:'r'+day()+j,rap:1}));if(e.part){l[0].part=e.part;e.part=0}r.q.splice(r.i,0,...l)}}
+  return r}
+// L'écran entre deux étapes
+function etape(e){hush();const r=RUN,n=nbParts(r),q0=e.part;fileRun(r);r.res={};bump('et');const po=r.coins||0;if(po)gagne(po);r.coins=0;garde(r);refresh();const won=stampDay();save();RUN=null;keep('sm-run',null);
+  const got=Object.entries(r.got),fait=minutes(day()),but=S.pace.m||20,assez=fait>=but,v=BY[r.id],reste=n-q0+1;r.got={};
+  app.innerHTML=`<div class="ex end"><div class="mat"><i class="bun" aria-hidden="true"></i><div class="bx washi"><div class="marches" role="img" aria-label="Étape ${q0-1} sur ${n} terminée">${Array.from({length:n},(_,i)=>`<i class="${i<q0-1?'on':''}"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="15"/><path d="M12 21l6 6 11-13" pathLength="1"/></svg></i>`).join('')}</div><h1>Étape ${q0-1} sur ${n}</h1><p>Ta place est gardée. ${reste>1?`Encore ${reste} étapes`:'Encore une étape'}, et le niveau est à toi.</p>
+${got.length?gains(got):''}${won?gagneTampon(won):''}${temps(fait,but)}<div class="fin"><p class="soft">Missions du jour</p>${questList()}</div></div></div>
+<div class="ft row mid"><button class="${assez?'alt':'big'}" id="suite">Continuer</button><button class="${assez?'big':'alt'}" data-go="#ville-${v.line}${v.stage}">${assez?'J’ai fini pour aujourd’hui':'M’arrêter là'}</button></div></div>`;
+  document.body.className='run';setDesk(true);
+  $('#suite').onclick=()=>{r.part=q0;run(r)};versHash();scrollTo(0,0);setTimeout(AMB.thump,280)}
+// Le temps du jour, en un trait de pinceau
+const temps=(fait,but=S.pace.m||20)=>`<div class="temps" role="img" aria-label="${fait} minutes sur ${but} aujourd’hui"><svg viewBox="0 0 300 26" preserveAspectRatio="none" aria-hidden="true"><path class="lit" d="M8 15Q80 7 150 14T292 11"/><path class="enc" pathLength="1" style="--p:${Math.min(1,fait/but).toFixed(3)}" d="M8 15Q80 7 150 14T292 11"/></svg><span>${fait>=but?`<b>${fait} min</b> aujourd’hui, ton temps est fait`:`<b>${fait} min</b> sur ${but} aujourd’hui`}</span></div>`;
+const gains=got=>`<div class="gains"><p class="soft">Étoiles gagnées dans l’album</p><div class="tiles">${got.slice(0,12).map(([k,n])=>`<span class="gn"><span class="ja" lang="ja">${k.slice(1)}</span>${starStrip(n,5)}</span>`).join('')}</div>${got.length>12?`<p class="soft">et ${got.length-12} autres</p>`:''}</div>`;
+const gagneTampon=won=>{const st=streak(),n=quests().filter(x=>!x.done).length;return`<div class="won">${stampSvg(day(),won,st.at[day()])}<div><h2>${won===2?'Tampon doré':'Tampon du jour'}</h2><p>« ${seal(day())[1]} » allume une lanterne sur ton chemin. ${won===2?'Les trois missions sont faites.':`Encore ${n} mission${n>1?'s':''} pour le tampon doré.`} ${st.n>1?`${st.n} jours de suite.`:''}</p></div></div>`};
+const versHash=()=>$$('[data-go]').forEach(b=>{b.onclick=()=>{const h=b.dataset.go;(location.hash||'#carte')===h?route():location.hash=h}});
 const setDesk=on=>{const d=$('#desk');if(on&&!d)document.body.prepend(desk());else if(!on)d?.remove()};
 const NAMES={drill:'Signes renforcés',tr:'Tracés terminés',ear:'Écoute terminée',rd:'Lecture terminée',wd:'Petits mots terminés'};
 // pt[exercice] = [meilleure part réussie, poids] : on peut refaire, seule la meilleure tentative compte
@@ -17,13 +45,13 @@ function points(e,good,w){const o=RUN.pt[e.u]?.[0]||0;RUN.pt[e.u]=[Math.min(1,Ma
 function mark(e,ok,g=[ok?1:0,1]){points(e,...g);for(const c of e.cards||[])RUN.res[c]=(RUN.res[c]??true)&&ok;const c0=e.cards?.[0]||'';
   if(ok&&once(e,'ok')){(e.star||e.cards||[]).forEach(gain);if(e.t==='trace')bump('tr');if(e.snd||RUN.id==='ear')bump('ear');else if(c0[0]==='r')bump('rd');if(e.t==='vivid'||/^[me]/.test(c0))bump('wd')}
   const later=RUN.q.some((x,i)=>i>RUN.i&&x.u===e.u);
-  if(ok)RUN.q=RUN.q.filter((x,i)=>i<=RUN.i||x.u!==e.u);else if(!later&&(e.again||0)<2)RUN.q.splice(Math.min(RUN.i+4,RUN.q.length),0,{...e,again:(e.again||0)+1})}
+  if(ok)RUN.q=RUN.q.filter((x,i)=>i<=RUN.i||x.u!==e.u);else if(!later&&(e.again||0)<2)RUN.q.splice(Math.min(RUN.i+4,RUN.q.length),0,{...e,part:0,again:(e.again||0)+1})}
 function next(){hush();tick();RUN.i++;step()}
 const redo=()=>{hush();step()};
-function step(){keys=null;if(RUN.i>=RUN.q.length)return finish();RUN.max=Math.max(RUN.max,RUN.i);keep('sm-run',RUN);
-  const e=RUN.q[RUN.i],l=LINES.find(x=>x.id===BY[RUN.id]?.line),cl=RUN.cli!=null;
-  app.innerHTML=`<div class="ex ${/^(intro|trace|write)$/.test(e.t)||e.how==='write'?'ink-ex':''}" style="--c:${l?`var(--l${l.id})`:'var(--c1)'}"><div class="hd"><button id="quit">Quitter</button><button id="prev" aria-label="Exercice précédent" ${RUN.i?'':'disabled'}><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div class="bar" role="progressbar" aria-label="Avancement" aria-valuenow="${RUN.i}" aria-valuemax="${RUN.q.length}"><i style="width:${RUN.i/RUN.q.length*100}%"></i></div><button id="fwd" aria-label="Exercice suivant" ${RUN.i<RUN.max?'':'disabled'}><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><span class="soft">${e.again?'On revoit':`${RUN.i+1} / ${RUN.q.length}`}</span></div>${cl?billet(RUN):''}<div class="mat"><i class="bun" aria-hidden="true"></i><div class="bx washi"></div></div><div class="ft"></div></div>`;
-  $('#quit').onclick=()=>{hush();RUN=null;route()};$('#prev').onclick=()=>{hush();RUN.i--;step()};$('#fwd').onclick=()=>{hush();RUN.i++;step()};
+function step(){keys=null;if(RUN.i>=RUN.q.length)return finish();if(RUN.q[RUN.i].part>(RUN.part||1))return etape(RUN.q[RUN.i]);RUN.max=Math.max(RUN.max,RUN.i);keep('sm-run',RUN);
+  const e=RUN.q[RUN.i],l=LINES.find(x=>x.id===BY[RUN.id]?.line),cl=RUN.cli!=null,[pj,pn,pa,pb]=borne(RUN);
+  app.innerHTML=`<div class="ex ${/^(intro|trace|write)$/.test(e.t)||e.how==='write'?'ink-ex':''}" style="--c:${l?`var(--l${l.id})`:'var(--c1)'}"><div class="hd"><button id="quit">Quitter</button><button id="prev" aria-label="Exercice précédent" ${RUN.i?'':'disabled'}><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div class="bars" role="progressbar" aria-label="${pn>1?`Étape ${pj} sur ${pn}`:'Avancement'}" aria-valuenow="${RUN.i-pa}" aria-valuemax="${pb-pa}">${Array.from({length:pn},(_,j)=>`<div class="bar"><i style="width:${j+1<pj?100:j+1>pj?0:(RUN.i-pa)/(pb-pa)*100}%"></i></div>`).join('')}</div><button id="fwd" aria-label="Exercice suivant" ${RUN.i<RUN.max?'':'disabled'}><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><span class="soft">${e.rap?'Rappel':e.again?'On revoit':`${RUN.i-pa+1} / ${pb-pa}`}</span></div>${cl?billet(RUN):''}<div class="mat"><i class="bun" aria-hidden="true"></i><div class="bx washi"></div></div><div class="ft"></div></div>`;
+  $('#quit').onclick=()=>{hush();const r=RUN;RUN=null;keep('sm-run',null);if(r.coins){gagne(r.coins);save()}if(BY[r.id]&&r.i>0){fileRun(r);garde(r);save();toast('t-mi','<span>Ta place est gardée</span>')}route()};$('#prev').onclick=()=>{hush();RUN.i--;step()};$('#fwd').onclick=()=>{hush();RUN.i++;step()};
   EX[e.t]($('.bx'),$('.ft'),e)}
 function cont(ft,label='Continuer'){ft.innerHTML=`<button class="big" style="width:100%" id="ok">${label}</button>`;const b=$('#ok');b.onclick=()=>{b.onclick=null;next()};b.focus({preventScroll:true})}
 // voix : la lecture lancée après la réponse ; on attend qu'elle finisse avant d'enchaîner
@@ -35,6 +63,10 @@ function feedback(ft,ok,html,quick,voix,wait=900,titre=''){const r=RUN,i=r.i;if(
 // Copie réduite de l'encre de l'élève
 const mini=d=>`<svg viewBox="0 0 109 109" aria-hidden="true">${(d||[]).map(u=>`<path d="${brush(u,true)}"/>`).join('')}</svg>`;
 const tools=(ft,b,ear)=>{ft.innerHTML=`<div class="row mid"><button class="alt" id="cl">Effacer</button><button class="alt" id="hp">Un indice</button>${ear?'<button class="alt" id="he">Entendre le mot</button>':''}<button class="alt" id="dm">Je ne sais plus</button></div>`;$('#cl').onclick=()=>b().clear();$('#hp').onclick=()=>b().help();$('#dm').onclick=()=>b().demo();if(ear)$('#he').onclick=ear};
+// Aide pour un mot : sa phonétique, signe par signe. Elle se cache quand le mot est bien connu, mais reste à un toucher.
+const phon=k=>(k.match(MORA)||[...k]).map(moraRom).join(' · ');
+const aide=k=>starOf('m'+k)<4?`<b class="phon">${phon(k)}</b>`:`<button class="phon cachee" data-phon="${k}">Voir la phonétique</button>`;
+document.addEventListener('click',e=>{const b=e.target.closest('[data-phon]');if(b)b.outerHTML=`<b class="phon">${phon(b.dataset.phon)}</b>`});
 const EX={
   lesson(bx,ft,e){bx.innerHTML=`<h2 ${e.ja?'class="ja"':''}>${e.title}</h2><div class="note"><p>${e.html}</p></div>`;cont(ft,'J’ai compris')},
   set(bx,ft,e){bx.innerHTML=`<h2>${e.title}</h2><div class="note"><p>${e.html}</p></div><div class="sets">${e.ks.map(k=>`<button class="op ja" data-say="${k}"><span lang="ja">${k}</span><small>${rom(k)}</small></button>`).join('')}</div>`;cont(ft,'J’ai compris')},
@@ -52,14 +84,14 @@ const EX={
     const b=traceBox($('#tb'),e.k,{mode:'mem',s:strictOf(e.k,BY[RUN.id]?.kind==='test'),onInk:AMB.brush},r=>{mark(e,r.ok,[r.ok?1:r.hint&&!r.alike?.5:0,1]);feedback(ft,r.ok,`Précision : ${r.score} %. ${r.ok?'':r.alike?`Ton dessin ressemble plutôt à <span lang="ja">${r.alike}</span> (${rom(r.alike)}).`:r.hint?'Ce signe reviendra, à refaire de mémoire.':r.vague?'Compare ton encre avec le trait rouge : ce signe reviendra.':'Quelques traits à reprendre : ce signe reviendra.'}`,true,null,1700,!r.ok&&r.hint&&!r.alike&&r.score>=60?'Bien tracé, avec le modèle':'')});
     tools(ft,()=>b)},
   write(bx,ft,e){let i=0,good=0;const miss=[];const cs=[...e.k];
-    bx.innerHTML=`<p class="ask">${e.ask}</p><div class="row mid"><b class="wd">${esc(e.big)}</b>${e.dict?sbtn(e.say,'s'):''}</div><div class="cells"></div><div id="tb"></div>`;
+    bx.innerHTML=`<p class="ask">${e.ask}</p><div class="row mid"><b class="wd">${esc(e.big)}</b>${e.dict?sbtn(e.say,'s'):aide(e.k)}</div><div class="cells"></div><div id="tb"></div>`;
     if(e.dict&&canHear())speak(e.say);let b,heard=false;const cells=()=>$('.cells').innerHTML=cs.map((c,j)=>`<span class="ja ${j===i?'cur':''} ${miss.includes(j)?'miss':''}" lang="ja">${j<i?c:''}</span>`).join('');
     const one=()=>{cells();b=traceBox($('#tb'),cs[i],{mode:'mem',s:strictOf(e.dict?e.k:cs[i],BY[RUN.id]?.kind==='test'),onInk:AMB.brush},r=>{if(r.ok){good++;if(once(e,'w'+i)){bump('tr');gain('w'+cs[i])}}else miss.push(i);i++;if(i<cs.length)return void setTimeout(()=>bx.isConnected&&one(),500);cells();const ok=!miss.length&&!heard;
         const v=!e.dict&&canHear()?speak(e.say):null;mark(e,ok,[good/cs.length*(heard?.5:1),1]);feedback(ft,ok,`${jp(e.k,true)}${miss.length?'. À reprendre : <span lang="ja">'+uniq(miss.map(m=>cs[m])).join(' ')+'</span>':heard?'. Écrit après l’avoir entendu : ce mot reviendra.':''}`,true,v,1500)});
       if('ゃゅょっァィェャュョッ'.includes(cs[i]))$('.tip').textContent='Petit signe : écris-le plus petit, en bas à gauche.'};
     one();tools(ft,()=>b,!e.dict&&canHear()?()=>{heard=true;speak(e.say)}:null)},
   choose(bx,ft,e){
-    const big=e.snd?`<button class="snd" style="width:104px;height:104px" data-say="${esc(e.snd)}" aria-label="Réécouter">${SPK}</button>`:e.ja?`<div class="huge ${e.md?'md':''} ja">${e.aid?jp(e.big):`<span lang="ja">${plain(e.big)}</span>`}</div>`:`<div class="huge ${e.sm?'sm':'md'}">${esc(e.big)}</div>`;
+    const big=e.snd?`<button class="snd" style="width:104px;height:104px" data-say="${esc(e.snd)}" aria-label="Réécouter">${SPK}</button>`:e.ja?`<div class="huge ${e.md?'md':''} ja">${e.aid?jp(e.big):`<span lang="ja">${plain(e.big)}</span>`}</div>`:`<div class="huge ${e.sm?'sm':'md'}">${esc(e.big)}</div>${e.mot?aide(e.mot):''}`;
     bx.innerHTML=`<p class="ask">${esc(e.ask)}</p>${big}<div class="opts ${e.one?'one':''}">${e.opts.map((o,i)=>`<button class="op ${e.optJa?'ja':''} ${e.mid?'mid':''}" data-i="${i}">${e.optJa?(e.aid?jp(o):`<span lang="ja">${plain(o)}</span>`):esc(o)}</button>`).join('')}</div>${e.snd?'<button class="soft" id="mute">Je ne peux pas écouter maintenant</button>':''}`;
     if(canHear()&&e.snd)speak(e.snd);
     $('#mute')?.addEventListener('click',()=>{MUTE=true;const k=e.cards[0]?.slice(1),c=cardOf(e.cards[0]);RUN.q[RUN.i]={...(INFO[k]?X.find(k,e.opts):X.mean(c.w||c.p,c.w?WORDS:phrs(c.t,c.p.i))),u:e.u,again:e.again};step()});
@@ -85,7 +117,7 @@ const EX={
     $('#ok').onclick=()=>{ft.innerHTML='';t0=Date.now();one()}},
   meet(bx,ft,e){bx.innerHTML=`<p class="ask">Nouveau</p><div class="huge md ja">${jp(e.jp)}</div><p style="font-size:20px">${esc(e.fr)}</p>${sbtn(e.say)}`;if(canHear())speak(e.say);cont(ft)},
   build(bx,ft,e){const got=[];
-    bx.innerHTML=`<p class="ask">${e.ask}</p><div class="huge sm">${esc(e.fr)}</div><div class="tiles slot"></div><div class="tiles src"></div>`;ft.innerHTML='<button class="big" style="width:100%" id="ok" disabled>Vérifier</button>';
+    bx.innerHTML=`<p class="ask">${e.ask}</p><div class="huge sm">${esc(e.fr)}</div>${e.sent?'':aide(e.ans.join(''))}<div class="tiles slot"></div><div class="tiles src"></div>`;ft.innerHTML='<button class="big" style="width:100%" id="ok" disabled>Vérifier</button>';
     const draw=()=>{$('.slot').innerHTML=got.map((x,i)=>`<button class="op ja" data-g="${i}">${jp(e.tiles[x])}</button>`).join('');$('.src').innerHTML=e.tiles.map((x,i)=>`<button class="op ja ${got.includes(i)?'gone':''}" data-s="${i}">${jp(x)}</button>`).join('');$('#ok').disabled=!got.length;
       $$('[data-g]').forEach(b=>b.onclick=()=>{got.splice(+b.dataset.g,1);draw()});$$('[data-s]').forEach(b=>b.onclick=()=>{got.push(+b.dataset.s);draw()})};draw();
     $('#ok').onclick=()=>{const a=got.map(i=>e.tiles[i]),ok=e.sent?sameSentence(a,e.ans):a.join('')===e.ans.join('');$$('.tiles button').forEach(b=>b.disabled=true);const v=canHear()?speak(e.say):null;mark(e,ok);feedback(ft,ok,ok?'':jp(e.ans.join(e.sent?' ':'')),true,v)}},
@@ -108,19 +140,18 @@ const EX={
 function fileRun(r){const g=r.graded||=[];for(const[k,ok]of Object.entries(r.res))if(!g.includes(k)){grade(k,ok,r.id==='drill');g.push(k)}}
 const total=r=>{const P=Object.values(r.pt),w=P.reduce((s,x)=>s+x[1],0);return w?P.reduce((s,x)=>s+x[0]*x[1],0)/w:1};
 function finish(){hush();const r=RUN;if(r.cli!=null)return servi(r);const v=BY[r.id],p=total(r),s=p>=.9?3:p>=.75?2:p>=.55?1:0;RUN=null;keep('sm-run',null);fileRun(r);let first=false;
-  if(v){const o=S.levels[v.id]||{s:0,v:0};first=!o.s&&s>0;if(s||o.s)S.levels[v.id]={s:Math.max(o.s,s),v:Math.max(o.v,r.v||0)};if(s&&!r.lv){r.lv=1;bump('lv')}}
+  if(v){const o=S.levels[v.id]||{s:0,v:0};first=!o.s&&s>0;if(s||o.s)S.levels[v.id]={s:Math.max(o.s,s),v:Math.max(o.v,r.v||0)};if(s&&!r.lv){r.lv=1;bump('lv')}if(!r.fini){r.fini=1;bump('et')}if(S.part[v.id])S.part[v.id]={t:Date.now()}}
   const po=r.coins||0;if(po)gagne(po);r.coins=0;
-  refresh();const q=quests(),won=stampDay();save();MAPX=null;document.body.className='run';setDesk(true);
-  const l=v&&LINES.find(x=>x.id===v.line),nx=v&&nextOf(v.line),left=[...new Map(r.q.map(e=>[e.u,e])).values()].filter(e=>r.pt[e.u]&&r.pt[e.u][0]<1),pass=!v||s>0,st=streak(),got=Object.entries(r.got),gm=r.id.startsWith('g-')&&r.id.slice(2),here=v&&'#ville-'+v.line+v.stage,far=nx&&nx.stage!==v.stage;
+  refresh();const won=stampDay();save();MAPX=null;document.body.className='run';setDesk(true);
+  const l=v&&LINES.find(x=>x.id===v.line),nx=v&&nextOf(v.line),left=[...new Map(r.q.map(e=>[e.u,e])).values()].filter(e=>r.pt[e.u]&&r.pt[e.u][0]<1),pass=!v||s>0,got=Object.entries(r.got),gm=r.id.startsWith('g-')&&r.id.slice(2),here=v&&'#ville-'+v.line+v.stage,far=nx&&nx.stage!==v.stage;
   app.innerHTML=`<div class="ex end"><div class="mat"><i class="bun" aria-hidden="true"></i><div class="bx washi"><div class="stamp ${pass?'':'off'}" lang="ja" aria-hidden="true">${pass?(s===3?'優':'済'):'再'}</div><h1>${gm?GAMES[gm].n:!v?NAMES[r.id]||'Terminé':s===3?'Impeccable':s?'Niveau réussi':'Encore un essai'}</h1>${v?dots(s):''}
 <p>${Math.round(p*100)} % de réussite${r.v?`, ${r.v} signes par minute`:''}.${v&&s<3&&left.length?` ${s<1?'Il faut 55 % pour avancer':s<2?'Il faut 75 % pour la deuxième étoile':'Il faut 90 % pour la troisième étoile'} : refais seulement ce qui a coincé.`:''}${po?` Tu gagnes ${po} pièce${po>1?'s':''}.`:''}</p>
 ${first&&v.kind==='test'?`<p class="tale">${l.stages[v.stage][4]}</p>`:''}
-${got.length?`<div class="gains"><p class="soft">Étoiles gagnées dans l’album</p><div class="tiles">${got.slice(0,12).map(([k,n])=>`<span class="gn"><span class="ja" lang="ja">${k.slice(1)}</span>${starStrip(n,5)}</span>`).join('')}</div>${got.length>12?`<p class="soft">et ${got.length-12} autres</p>`:''}</div>`:''}
-${won?`<div class="won">${stampSvg(day(),won,st.at[day()])}<div><h2>${won===2?'Tampon doré':'Tampon du jour'}</h2><p>« ${seal(day())[1]} » allume une lanterne sur ton chemin. ${won===2?'Les trois missions sont faites.':`Encore ${q.filter(x=>!x.done).length} mission${q.filter(x=>!x.done).length>1?'s':''} pour le tampon doré.`} ${st.n>1?`${st.n} jours de suite.`:''}</p></div></div>`:''}
+${got.length?gains(got):''}${won?gagneTampon(won):''}${temps(minutes(day()))}
 <div class="fin"><p class="soft">Missions du jour</p>${questList()}</div></div></div>
 <div class="ft row mid">${left.length?`<button class="${s===3||!v?'alt':'big'}" id="again">Refaire ${left.length>1?`les ${left.length} exercices ratés`:'l’exercice raté'}</button>`:''}${v&&s&&nx?far?`<button class="${s===3||!left.length?'big':'alt'}" data-ville="${nx.line}${nx.stage}">Prendre le train pour ${l.stages[nx.stage][0]}</button>`:`<button class="${s===3||!left.length?'big':'alt'}" data-lv="${nx.id}">Suivant : ${esc(nx.kind==='test'?'l’épreuve':nx.title)}</button>`:''}${gm?`<button class="big" id="replay">Rejouer</button><button class="alt" data-go="#fete">Retour à la fête</button>`:''}${v&&!left.length&&s<3?`<button class="alt" data-lv="${v.id}">Recommencer</button>`:''}${r.id==='drill'?'<button class="big" data-go="#album">Voir l’album</button>':''}<button class="alt" data-go="${here||'#carte'}">${here?`Retour à ${l.stages[v.stage][0]}`:'Retour à la carte'}</button></div></div>`;
-  $('#again')?.addEventListener('click',()=>run({...r,q:left.map(e=>({...e,again:0})),i:0,max:0,got:{}}));$('#replay')?.addEventListener('click',()=>playGame(gm));
-  $$('[data-go]').forEach(b=>b.onclick=()=>{const h=b.dataset.go;(location.hash||'#carte')===h?route():location.hash=h});scrollTo(0,0);setTimeout(AMB.thump,280)}
+  $('#again')?.addEventListener('click',()=>run({...r,q:left.map(e=>({...e,again:0,part:0})),i:0,max:0,part:1,got:{}}));$('#replay')?.addEventListener('click',()=>playGame(gm));
+  versHash();scrollTo(0,0);setTimeout(AMB.thump,280)}
 // Petits messages pendant l'exercice : une étoile gagnée, une mission qui avance
 function toast(kind,html){let b=$('#toasts');if(!b){b=document.createElement('div');b.id='toasts';b.setAttribute('role','status');document.body.append(b)}$('.'+kind,b)?.remove();const t=document.createElement('div');t.className='to '+kind;t.innerHTML=html;b.append(t);setTimeout(()=>t.classList.add('fin_'),2100);setTimeout(()=>t.remove(),2500)}
 onStar=(key,n)=>{if(RUN)RUN.got[key]=n;toast('t-et',`<span class="ja" lang="ja">${key.slice(1)}</span>${starStrip(n,5)}`)};

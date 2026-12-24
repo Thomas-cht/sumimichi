@@ -40,9 +40,9 @@ async function goQuest(k){refresh();const v=upNext(),n=signs().length,go=(id,q)=
   if(k==='wd'&&vocOf().length>4)return go('wd',buildWords());
   if(n>=5){if(k==='fix')return go('drill',buildDrill(weakest(4)));if(k==='tr')return go('tr',buildTrace());if(k==='rd')return go('rd',buildRead());
     if(k==='ear'){MUTE=false;await voiceReady();return go('ear',buildEar())}}
-  if(v)allerA(v.line+v.stage)}
+  if(v)k==='et'&&enCours(v.id)?start(v.id):allerA(v.line+v.stage)}
 function petCat(){const c=$('#cat .cat'),b=$('.bub');if(!c)return;c.classList.remove('joy');void c.getBoundingClientRect();c.classList.add('joy');b.textContent=['Rrrr…','にゃあ. En japonais, je dis « nyaa ».','Derrière l’oreille. Voilà.','Attention, j’ai encore de l’encre sur les pattes.'][Math.random()*4|0]}
-const lvCards=(vs,nx)=>vs.map(v=>`<button class="lv ${v.kind==='test'?'test':''} ${nx===v?'now':''}" data-lv="${v.id}" ${isOpen(v)?'':'disabled'}><span class="ja" lang="ja">${v.label}</span><b>${v.kind==='test'?'Épreuve':v.title}</b><small>${v.kind==='test'?'Tout mélangé':v.sub}${isOpen(v)?'':' · fermé'}</small>${isOpen(v)?dots(stars(v.id)):''}</button>`).join('');
+const lvCards=(vs,nx)=>vs.map(v=>`<button class="lv ${v.kind==='test'?'test':''} ${nx===v?'now':''}" data-lv="${v.id}" ${isOpen(v)?'':'disabled'}><span class="ja" lang="ja">${v.label}</span><b>${v.kind==='test'?'Épreuve':v.title}</b><small>${enCours(v.id)?`Étape ${partNo(v.id)}`:v.kind==='test'?'Tout mélangé':v.sub}${isOpen(v)?'':' · fermé'}</small>${isOpen(v)?dots(stars(v.id)):''}</button>`).join('');
 // Fenêtre posée sur la page
 function dlg(c=''){const d=document.createElement('dialog');d.className=c;document.body.append(d);d.onclose=()=>{hush();d.remove()};d.addEventListener('click',e=>{if(e.target===d||e.target.closest('[data-x],a[href^="#"],[data-lv]'))d.close()});return d}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-lv]');if(b&&!b.disabled)start(b.dataset.lv)});

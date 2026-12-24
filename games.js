@@ -1,4 +1,4 @@
-// Les sept jeux. Chacun est un exercice comme un autre : il se glisse dans un niveau, ou se joue à la fête.
+// Les premiers jeux (les suivants sont dans jeux2.js). Chacun est un exercice comme un autre : il se glisse dans un niveau, ou se joue à la fête.
 const CALM=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
 const wait=ms=>new Promise(k=>setTimeout(k,ms));
 const GAMES={
@@ -6,9 +6,9 @@ const GAMES={
   karuta:{n:'Le karuta contre le chat',jp:'かるた',rule:'Un son est annoncé. Touche la bonne carte avant la patte du chat. Il va de plus en plus vite.',col:'#4d8550',icon:'ねこ'},
   lantern:{n:'Les lanternes du ciel',jp:'てんとう',rule:'Donne la lecture de la lanterne avant qu’elle disparaisse. Chaque bonne réponse l’accroche au ciel.',col:'#26334d',icon:'つき'},
   memory:{n:'Le memory du tatami',jp:'えあわせ',rule:'Retourne deux cartes et retrouve les paires. Pas de chrono, prends ton temps.',col:'#8a5a3c',icon:'え'},
-  case:{n:'L’enquête de Haru',jp:'さがしもの',rule:'Sumi a laissé des indices en kana. Lis chaque mot, puis touche l’objet dans le décor.',col:'#76507f',icon:'めがね'},
+  case:{n:'L’enquête de Haru',jp:'さがしもの',rule:'Sumi a laissé des indices en kana. Lis chaque mot, puis touche l’objet qui porte ce nom.',col:'#76507f',icon:'めがね'},
   vivid:{n:'Le mot qui prend vie',jp:'いきている え',rule:'Lis, compose ou écris le mot. Son dessin apparaît à l’encre et rejoint ton imagier.',col:'#c9281c',icon:'はな'},
-  signs:{n:'Les enseignes de la rue',jp:'かんばん',rule:'Toutes les boutiques sont fermées. Lis les enseignes et ouvre celle qu’on te demande.',col:'#e0862a',icon:'すし'}};
+  signs:{n:'Les enseignes de la rue',jp:'かんばん',rule:'Toutes les boutiques sont fermées. On te donne un mot en phonétique : lis les enseignes et ouvre la bonne.',col:'#e0862a',icon:'すし'}};
 const CASES=[['めがね','Haru a perdu ses lunettes. Sans elles, elle ne voit pas les indices. Tu les lis pour elle ?','Elles étaient là, sur le nez du tanuki en bois. Haru fait semblant de l’avoir toujours su.'],
 ['かぎ','La clé de l’atelier a disparu. Sumi a des plumes dans les moustaches et l’air très calme.','La clé dormait au fond, bien au chaud. Quelqu’un s’en servait d’oreiller.'],
 ['てがみ','Une lettre est arrivée ce matin. Le chat l’a vue le premier.','La voilà, avec une empreinte de patte en guise de timbre.'],
@@ -30,11 +30,7 @@ function makeGame(t,{ks,pool,words,n}){
   if(t==='case'){if(rd.length<4)return null;const cl=shuf(rd).slice(0,4).map(w=>w.k),i=Math.random()*CASES.length|0;if(cl.includes(CASES[i][0]))return makeGame(t,{words:rd.filter(w=>w.k!==CASES[i][0])});
     return{t,c:i,clues:cl,objs:shuf([...cl,...shuf(VOC.filter(w=>!cl.includes(w.k)&&w.k!==CASES[i][0]&&!['うえ','あい','あめ','かわ'].includes(w.k))).slice(0,6).map(w=>w.k)]),bg:Math.random()*3|0}}
   if(t==='signs'){if(rd.length<4)return null;const o=shuf(rd).slice(0,5).map(w=>w.k);return{t,shops:o,asks:shuf(o).slice(0,Math.min(o.length,4))}}
-  return null}
-// Le jeu glissé dans un niveau : il tourne d'un niveau à l'autre
-function levelGame(v,K){const kana=v.line==='h'||v.line==='k',kata=v.line==='k',set=new Set([...KNOWN,...(K||[]).join('')]),i=inLine(v.line).indexOf(v)+(done(v.id)?Math.random()*6|0:0);
-  const words=vocOf(set,kana?kata:undefined),pool=kana&&v.row[0]!=='tt'?[...learned(v.line),...K]:[],ord=kana?['fish','karuta','signs','lantern','memory','case']:['memory','case','signs'];
-  for(let j=0;j<ord.length;j++){const g=makeGame(ord[(i+j)%ord.length],{ks:kana?[...K,...K]:[],pool,words,n:kana?Math.min(8,K.length+3):0});if(g)return g}return null}
+  const g=JEUX2[t]?.({ks,pool,words:rd,n});return g?{t,...g}:null}
 // Une partie complète à la fête, avec tout ce que l'on sait lire
 function festGame(t){refresh();const l=signs(),k=l.some(x=>INFO[x].line==='k')&&Math.random()<.5&&learned('k').length>4?'k':'h',ks=l.filter(x=>INFO[x].line===k);
   if(t==='vivid'){const q=vivids(8,KNOWN);return q.length>3?q:null}
@@ -49,7 +45,7 @@ function stage(bx,ft,t,html,extra=''){const g=GAMES[t];bx.className='bx jx '+t;
   $('#go').focus({preventScroll:true});return new Promise(k=>$('#go').onclick=()=>{$('.regle',bx).remove();k()})}
 // Fin de partie : la meilleure partie compte
 function over(e,ft,good,total,txt,rec=good){points(e,3*good/total,3);bump('gm');const t=e.t,old=S.rec[t]||0;if(rec>old)S.rec[t]=rec;
-  const ok=good/total>=.5;if(ok)wink();RUN.coins=(RUN.coins||0)+Math.round(good/total*5);
+  const ok=good/total>=.5;if(ok){wink();if(!logSum('p-'+t)){bump('p-'+t);RUN.coins=(RUN.coins||0)+3}}
   ft.innerHTML=`<div class="fb ${ok?'':'ko'}" role="status"><div><b>${good===total?'Parfait':ok?'Bien joué':'On retente ?'}</b><div>${txt}${old&&rec>old?` Nouveau record : ${rec}.`:''}</div></div><div class="row"><button class="alt" id="re">Rejouer</button><button class="big" id="ok">Continuer</button></div></div>`;
   $('#ok').onclick=next;$('#re').onclick=()=>step();$('#ok').focus({preventScroll:true});$('.fb').scrollIntoView({block:'nearest'})}
 // Annonce d'un son : la voix si possible, sinon le romaji. Le romaji n'est jamais affiché quand on écoute.
@@ -115,8 +111,8 @@ Object.assign(EX,{
     show()},
 
   // ----- le memory -----
-  async memory(bx,ft,e){let a=null,left=e.pairs.length,miss=0,lock=false;const face=(k,j)=>e.mots?(j?`<span class="ja" lang="ja">${k}</span>`:pic(k)):j?`<b>${rom(k)}</b>`:`<span class="ja xl" lang="ja">${k}</span>`;
-    await stage(bx,ft,'memory',`<div class="hud"><span>Paires : <b id="pa">0</b> sur ${left}</span><span id="mi"></span></div><div class="memo_ ${e.mots?'mots':''}">${shuf(e.pairs.flatMap((k,i)=>[[k,i,0],[k,i,1]])).map(([k,i,j])=>`<button class="mc" data-p="${i}" data-j="${j}" aria-label="Carte cachée"><span class="dos"></span><span class="fc">${face(k,j)}</span></button>`).join('')}</div>`,e.mots?'Retrouve chaque dessin et son mot en kana. Pas de chrono, prends ton temps.':'Retrouve chaque signe et sa lecture. Pas de chrono, prends ton temps.');
+  async memory(bx,ft,e){let a=null,left=e.pairs.length,miss=0,lock=false;const face=(k,j)=>e.mots?(j?`<span class="ja" lang="ja">${k}</span>`:`${pic(k)}<small>${romaji(k)}</small>`):j?`<b>${rom(k)}</b>`:`<span class="ja xl" lang="ja">${k}</span>`;
+    await stage(bx,ft,'memory',`<div class="hud"><span>Paires : <b id="pa">0</b> sur ${left}</span><span id="mi"></span></div><div class="memo_ ${e.mots?'mots':''}">${shuf(e.pairs.flatMap((k,i)=>[[k,i,0],[k,i,1]])).map(([k,i,j])=>`<button class="mc" data-p="${i}" data-j="${j}" aria-label="Carte cachée"><span class="dos"></span><span class="fc">${face(k,j)}</span></button>`).join('')}</div>`,e.mots?'Chaque dessin porte son nom en phonétique. Retrouve le même mot écrit en kana.':'Retrouve chaque signe et sa lecture. Pas de chrono, prends ton temps.');
     if(!bx.isConnected)return;
     $$('.mc',bx).forEach(b=>b.onclick=async()=>{if(lock||b===a||b.classList.contains('ok'))return;b.classList.add('vu');if(!a){a=b;return}const p=a;a=null;
       if(p.dataset.p===b.dataset.p){const k=e.pairs[+b.dataset.p];p.classList.add('ok');b.classList.add('ok');wink();if(canHear())speak(e.mots?WBY[k].say:k);if(e.mots){win('m'+k);S.pic[k]=1;bump('wd');$('#mi').textContent=WBY[k].fr}else{hit('r'+k,true);bump('rd')}$('#pa').textContent=e.pairs.length- --left;
@@ -125,7 +121,7 @@ Object.assign(EX,{
 
   // ----- l'enquête -----
   async case(bx,ft,e){const C=CASES[e.c];let i=0,got=0,clean=true;const pos=[[13,33],[33,31],[54,33],[75,31],[91,34],[12,60],[35,62],[62,61],[86,61],[48,87]],z=e.bg||0;
-    await stage(bx,ft,'case',`${CASEBG[z]()}<div class="objs">${e.objs.map((k,j)=>`<button class="ob" data-o="${k}" style="left:${pos[j][0]}%;top:${pos[j][1]}%" aria-label="Objet ${j+1}">${pic(k)}</button>`).join('')}</div>`,C[1]);
+    await stage(bx,ft,'case',`${CASEBG[z]()}<div class="objs">${e.objs.map((k,j)=>`<button class="ob" data-o="${k}" style="left:${pos[j][0]}%;top:${pos[j][1]}%" aria-label="Objet : ${phon(k)}">${pic(k)}<b>${romaji(k)}</b></button>`).join('')}</div>`,C[1]);
     if(!bx.isConnected)return;ft.innerHTML='<div class="indice"></div>';const I=$('.indice',ft);
     const clue=()=>{const k=e.clues[i];clean=true;I.innerHTML=`<svg class="patte" viewBox="0 0 40 40"><path d="M20 20c8 0 12 8 10 13s-6 4-10 4-8 1-10-4 2-13 10-13z"/><ellipse cx="8" cy="17" rx="4" ry="5.500"/><ellipse cx="16" cy="9" rx="4" ry="6"/><ellipse cx="25" cy="9" rx="4" ry="6"/><ellipse cx="33" cy="17" rx="4" ry="5.500"/></svg><div><small>Indice ${i+1} sur ${e.clues.length} : cherche…</small><b class="ja" lang="ja">${k}</b><span class="tip" aria-live="polite"></span></div>`};clue();
     $$('.ob',bx).forEach(b=>b.onclick=async()=>{const k=e.clues[i];if(!k||b.classList.contains('vu'))return;const w=WBY[b.dataset.o];
@@ -138,22 +134,22 @@ Object.assign(EX,{
       feedback(ft,ok,`${jp(e.k,true)}, <b>${esc(w.fr)}</b>.${fresh&&S.pic[e.k]?' Nouveau dessin dans ton imagier.':''}`,false,v)};
     if(e.how==='read'){bx.innerHTML=`<p class="ask">Déchiffre ce mot</p><div class="vv"></div><div class="huge md ja"><span lang="ja">${e.k}</span></div><div class="opts">${e.opts.map(o=>`<button class="op">${o}</button>`).join('')}</div>`;
       const go=i=>{if(!keys)return;keys=null;$$('.op',bx).forEach((b,j)=>{b.disabled=true;if(j===e.a)b.classList.add('yes');else if(j===i)b.classList.add('no')});end(i===e.a)};keys=k=>{if(+k>0&&+k<=e.opts.length)go(+k-1)};$$('.op',bx).forEach((b,i)=>b.onclick=()=>go(i));return}
-    if(e.how==='build'){const got=[];bx.innerHTML=`<p class="ask">Compose le mot : <b>${esc(w.fr)}</b></p><div class="vv"></div><div class="tiles slot"></div><div class="tiles src"></div>`;ft.innerHTML='<button class="big" style="width:100%" id="ok" disabled>Vérifier</button>';
+    if(e.how==='build'){const got=[];bx.innerHTML=`<p class="ask">Compose le mot : <b>${esc(w.fr)}</b></p>${aide(e.k)}<div class="vv"></div><div class="tiles slot"></div><div class="tiles src"></div>`;ft.innerHTML='<button class="big" style="width:100%" id="ok" disabled>Vérifier</button>';
       const draw=()=>{$('.slot').innerHTML=got.map((x,i)=>`<button class="op ja" data-g="${i}"><span lang="ja">${e.tiles[x]}</span></button>`).join('');$('.src').innerHTML=e.tiles.map((x,i)=>`<button class="op ja ${got.includes(i)?'gone':''}" data-s="${i}"><span lang="ja">${x}</span></button>`).join('');$('#ok').disabled=!got.length;
         $$('[data-g]').forEach(b=>b.onclick=()=>{got.splice(+b.dataset.g,1);draw()});$$('[data-s]').forEach(b=>b.onclick=()=>{got.push(+b.dataset.s);draw()})};draw();
       $('#ok').onclick=()=>{$$('.tiles button').forEach(b=>b.disabled=true);end(got.map(i=>e.tiles[i]).join('')===e.k)};return}
-    let i=0,good=0;const cs=[...e.k];bx.innerHTML=`<p class="ask">Écris le mot : <b>${esc(w.fr)}</b></p><div class="vv"></div><div class="cells"></div><div id="tb"></div>`;let b;const cells=()=>$('.cells').innerHTML=cs.map((c,j)=>`<span class="ja ${j===i?'cur':''}" lang="ja">${j<i?c:''}</span>`).join('');
+    let i=0,good=0;const cs=[...e.k];bx.innerHTML=`<p class="ask">Écris le mot : <b>${esc(w.fr)}</b></p>${aide(e.k)}<div class="vv"></div><div class="cells"></div><div id="tb"></div>`;let b;const cells=()=>$('.cells').innerHTML=cs.map((c,j)=>`<span class="ja ${j===i?'cur':''}" lang="ja">${j<i?c:''}</span>`).join('');
     const one=()=>{cells();b=traceBox($('#tb'),cs[i],{mode:'mem',s:strictOf(cs[i]),onInk:AMB.brush},r=>{if(r.ok){good++;bump('tr')}i++;if(i<cs.length)return void setTimeout(()=>bx.isConnected&&one(),500);cells();ft.innerHTML='';setTimeout(()=>{if(!bx.isConnected)return;$('#tb').remove();end(good===cs.length,[good,cs.length])},500)})};
     one();tools(ft,()=>b)},
 
   // ----- les enseignes -----
   async signs(bx,ft,e){let i=0,got=0,clean=true,lock=false;const C=['#c9281c','#2b5f95','#5f8f56','#e0862a','#76507f'];
     await stage(bx,ft,'signs',`<div class="hud"><span class="call"></span><span class="ser"></span></div><div class="rue">${e.shops.map((k,j)=>`<button class="sh" data-o="${k}" style="--c:${C[j%5]}" aria-label="Boutique ${j+1}"><svg class="tt" viewBox="0 0 100 60" preserveAspectRatio="none"><path d="M0 60Q8 56 16 14H84Q92 56 100 60z" fill="var(--rf)"/><path d="M14 14h72V6H14z" fill="var(--sd)"/></svg><span class="kb ja" lang="ja">${[...k].map(c=>`<i>${c}</i>`).join('')}</span><span class="vt"><span class="pp">${pic(k)}</span><span class="rid"></span></span></button>`).join('')}</div><svg class="sol" viewBox="0 0 800 60" preserveAspectRatio="none"><path d="M0 0h800v60H0z" fill="#8c8f94"/><path d="M0 20h800M0 42h800M80 0v20M220 0v20M380 0v20M560 0v20M700 0v20M140 20v22M300 20v22M470 20v22M640 20v22" stroke="#767a80" stroke-width="2.500"/></svg>`);
-    if(!bx.isConnected)return;const A=$('.call',bx);const ask=()=>{clean=true;A.innerHTML=`<span>Ouvre la boutique : <b>${esc(WBY[e.asks[i]].fr)}</b></span>`;$('.ser',bx).textContent=`${i+1} sur ${e.asks.length}`};ask();
+    if(!bx.isConnected)return;const A=$('.call',bx);const ask=()=>{clean=true;A.innerHTML=`<span>Ouvre « <b>${phon(e.asks[i])}</b> » <small>${esc(WBY[e.asks[i]].fr)}</small></span>`;$('.ser',bx).textContent=`${i+1} sur ${e.asks.length}`};ask();
     $$('.sh',bx).forEach(b=>b.onclick=async()=>{const k=e.asks[i];if(lock||!k||b.classList.contains('vu'))return;const w=WBY[b.dataset.o];
       if(b.dataset.o===k){lock=true;b.classList.add('vu');if(clean){got++;[...k].forEach(c=>INFO[c]&&win('r'+c))}win('m'+k);S.pic[k]=1;bump('wd');wink();if(canHear())speak(w.say);A.innerHTML=`<span>${jp(k,true)}, ${esc(w.fr)}</span>`;i++;await wait(1500);lock=false;if(!bx.isConnected)return;if(i<e.asks.length)return ask();
         $$('.sh',bx).forEach(x=>x.classList.add('vu'));over(e,ft,got,e.asks.length,got===e.asks.length?'Toute la rue est ouverte. Tu lis les enseignes sans hésiter.':'La rue est ouverte. Quelques enseignes méritent une deuxième visite.')}
-      else{clean=false;b.classList.add('non');setTimeout(()=>b.classList.remove('non'),500);A.innerHTML=`<span>Ici, on lit « ${romaji(w.k)} » : ${esc(w.fr)}. Cherche encore : <b>${esc(WBY[k].fr)}</b></span>`}})}
+      else{clean=false;b.classList.add('non');setTimeout(()=>b.classList.remove('non'),500);A.innerHTML=`<span>Ici, on lit « ${romaji(w.k)} » : ${esc(w.fr)}. Cherche « <b>${phon(k)}</b> »</span>`}})}
 });
 // Décors de l'enquête : le grenier, le marché, le jardin
 const CASEBG=[()=>`<svg class="fond" viewBox="0 0 700 520" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0h700v520H0z" fill="#b98d62"/><path d="${Array.from({length:15},(_,i)=>`M${i*50} 0v400`).join('')}" stroke="#a67b52" stroke-width="3"/><path d="M0 0h700L590 34H110z" fill="#6b4330"/><circle cx="600" cy="92" r="42" fill="#f6e3a8"/><circle cx="600" cy="92" r="42" fill="none" stroke="#6b4330" stroke-width="9"/><path d="M600 50v84M558 92h84" stroke="#6b4330" stroke-width="6"/><path d="M560 120L360 400h220L640 128z" fill="#fff3c4" opacity=".2"/><path d="M14 206h672v16H14zM14 352h672v16H14z" fill="#7a4d30"/><path d="M14 222h672v6H14zM14 368h672v6H14z" fill="#0b1a33" opacity=".2"/><path d="M30 60v340M670 60v340" stroke="#7a4d30" stroke-width="14"/><path d="M0 400h700v120H0z" fill="#8a5a3c"/><path d="M0 430h700M0 466h700M0 502h700" stroke="#6b4330" stroke-width="3"/><ellipse cx="336" cy="480" rx="180" ry="30" fill="#c9281c" opacity=".55"/></svg>`,
@@ -162,8 +158,8 @@ const CASEBG=[()=>`<svg class="fond" viewBox="0 0 700 520" preserveAspectRatio="
 
 // ---------- la fête de rue : tous les jeux en accès libre ----------
 function fete(){refresh();
-  app.innerHTML=`<section class="fete"><div class="nuit" aria-hidden="true">${Array.from({length:40},(_,i)=>`<i style="left:${(i*61)%100}%;top:${(i*37)%46}%"></i>`).join('')}</div>${feux()}<header><a class="alt ret" href="#carte">Retour à la carte</a><h1><span class="ja" lang="ja">まつり</span> La fête de rue</h1><p>Tous les jeux, autant de fois que tu veux. Ils font monter les étoiles de ton album et rapportent quelques pièces.</p></header>
+  app.innerHTML=`<section class="fete"><div class="nuit" aria-hidden="true">${Array.from({length:40},(_,i)=>`<i style="left:${(i*61)%100}%;top:${(i*37)%46}%"></i>`).join('')}</div>${feux()}<header><a class="alt ret" href="#carte">Retour à la carte</a><h1><span class="ja" lang="ja">まつり</span> La fête de rue</h1><p>Tous les jeux, autant de fois que tu veux. Ils font monter les étoiles de ton album. La première partie gagnée de chaque jeu rapporte 3 pièces par jour.</p></header>
 <div class="guirl" aria-hidden="true">${Array.from({length:14},(_,i)=>`<i style="--i:${i}"></i>`).join('')}</div>
-<div class="stands">${Object.entries(GAMES).map(([t,g])=>{const ok=HAVE[t]();return`<button class="stand" data-g2="${t}" style="--c:${g.col}" ${ok?'':'disabled'}><svg class="toile" viewBox="0 0 240 70" preserveAspectRatio="none" aria-hidden="true"><path d="M10 0h220l10 46H0z" fill="var(--c)"/>${[0,2,4].map(i=>`<path d="M${40+i*40} 0h36l${(i-2)*2+4} 46h-40z" fill="#fbf6e8" opacity=".92"/>`).join('')}${Array.from({length:6},(_,i)=>`<path d="M${i*40} 46a20 16 0 0 0 40 0z" fill="${i%2?'#fbf6e8':'var(--c)'}"/>`).join('')}</svg><span class="ic">${pic(g.icon)}</span><span class="ja" lang="ja">${g.jp}</span><b>${g.n}</b><small>${ok?S.rec[t]?`Record : ${S.rec[t]}`:'Pas encore joué':t==='fish'||t==='karuta'||t==='lantern'||t==='memory'?'Il faut 4 signes appris':'Il faut savoir lire 4 petits mots'}</small></button>`}).join('')}</div></section>`;
+<div class="stands">${Object.entries(GAMES).map(([t,g])=>{const ok=HAVE[t]();return`<button class="stand" data-g2="${t}" style="--c:${g.col}" ${ok?'':'disabled'}><svg class="toile" viewBox="0 0 240 70" preserveAspectRatio="none" aria-hidden="true"><path d="M10 0h220l10 46H0z" fill="var(--c)"/>${[0,2,4].map(i=>`<path d="M${40+i*40} 0h36l${(i-2)*2+4} 46h-40z" fill="#fbf6e8" opacity=".92"/>`).join('')}${Array.from({length:6},(_,i)=>`<path d="M${i*40} 46a20 16 0 0 0 40 0z" fill="${i%2?'#fbf6e8':'var(--c)'}"/>`).join('')}</svg><span class="ic">${pic(g.icon)}</span><span class="ja" lang="ja">${g.jp}</span><b>${g.n}</b><small>${ok?S.rec[t]?`Record : ${S.rec[t]}`:'Pas encore joué':/^(case|signs|vivid|wagons)$/.test(t)?'Il faut savoir lire 4 petits mots':'Il faut 4 signes appris'}</small></button>`}).join('')}</div></section>`;
   $$('[data-g2]').forEach(b=>b.onclick=()=>playGame(b.dataset.g2))}
 const feux=()=>`<div class="feux" aria-hidden="true">${[[18,24,'#f2c14e'],[78,18,'#ef8577'],[52,12,'#8fc6ea']].map(([x,y,c],i)=>`<svg style="left:${x}%;top:${y}%;--w:${i*2.3}s" viewBox="-60 -60 120 120">${Array.from({length:16},(_,k)=>`<path d="M0-12V-${k%2?52:40}" stroke="${c}" stroke-width="3.500" stroke-linecap="round" transform="rotate(${k*22.5})"/>`).join('')}</svg>`).join('')}</div>`;

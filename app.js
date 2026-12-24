@@ -36,6 +36,7 @@ function settings(){app.innerHTML=`<div class="wrap"><h1>Réglages</h1><div clas
 <label>Toujours afficher le romaji<input type="checkbox" id="s-rom" ${SET.romaji?'checked':''}></label>
 <label>Vitesse de la voix<input type="range" id="s-rate" min=".6" max="1.1" step=".05" value="${SET.rate}"></label>
 <label>Sons d’ambiance<input type="checkbox" id="s-amb" ${SET.amb?'checked':''}></label>
+<fieldset><legend>Temps par jour</legend><div class="seg quatre">${[5,10,20,30].map(m=>`<label><input type="radio" name="pace" value="${m}" ${(S.pace.m||20)===m?'checked':''}><span>${m} min</span></label>`).join('')}</div><p class="soft">Les niveaux trop longs pour ton temps sont coupés en étapes. Rien n’est sauté : tu reprends exactement où tu t’es arrêté.</p></fieldset>
 <fieldset><legend>Exigence du tracé</legend><div class="seg">${['Souple','Normale','Stricte'].map((n,i)=>`<label><input type="radio" name="strict" id="s-st${i}" value="${i}" ${SET.strict===i?'checked':''}><span>${n}</span></label>`).join('')}</div><p class="soft">Souple convient au doigt sur un téléphone. Normale demande un peu plus de soin. Stricte vise une belle écriture. Le 100 % est possible dans les trois.</p></fieldset>
 <label>Voyage en train entre deux villes<input type="checkbox" id="s-train" ${SET.train!==false?'checked':''}></label>
 <label>Nom du chat<input type="text" id="s-cat" maxlength="14" value="${esc(catName())}"></label></div>
@@ -43,15 +44,22 @@ function settings(){app.innerHTML=`<div class="wrap"><h1>Réglages</h1><div clas
 <h2 style="margin:34px 0 8px">Sauvegarde</h2><p id="sync">${syncText()}</p>
 <h2 style="margin:34px 0 8px">Micro</h2><p>${micOff?'La reconnaissance vocale n’est pas disponible ici. Tu répètes à voix haute et tu t’évalues toi-même. Pour l’essayer, ouvre cette page dans Chrome.':'Dans les exercices oraux, l’appli peut écouter ta prononciation. C’est expérimental et cela ne compte jamais dans ta note.'}</p>
 <h2 style="margin:34px 0 8px">Crédits</h2><p>Tracés des kana : <a href="https://kanjivg.tagaini.net">KanjiVG</a>, © Ulrich Apel, licence <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>, extraits du fichier d’origine.</p></div>`;
-  const u=()=>{SET.voice=$('#s-voice').checked;SET.romaji=$('#s-rom').checked;SET.rate=+$('#s-rate').value;SET.train=$('#s-train').checked;SET.strict=+($('[name=strict]:checked')?.value??1);keep('sm-set',SET);if(SET.amb!==$('#s-amb').checked)toggleAmb();const n=$('#s-cat').value.trim().slice(0,14);if(n&&n!==catName()){S.cat={n,t:Date.now()};save()}};$$('.set input').forEach(e=>e.onchange=u);$('#s-try').onclick=()=>{u();speak('こんにちは')}}
+  const u=()=>{SET.voice=$('#s-voice').checked;SET.romaji=$('#s-rom').checked;SET.rate=+$('#s-rate').value;SET.train=$('#s-train').checked;SET.strict=+($('[name=strict]:checked')?.value??1);keep('sm-set',SET);if(SET.amb!==$('#s-amb').checked)toggleAmb();const m=+$('[name=pace]:checked')?.value;if(m&&m!==S.pace.m)reglerTemps(m);const n=$('#s-cat').value.trim().slice(0,14);if(n&&n!==catName()){S.cat={n,t:Date.now()};save()}};$$('.set input').forEach(e=>e.onchange=u);$('#s-try').onclick=()=>{u();speak('こんにちは')}}
 
+// ---------- combien de temps par jour ? ----------
+function reglerTemps(m){S.pace={m,t:Date.now()};if(!Object.keys(S.log[day()]||{}).length)delete S.quest[day()];save()}
+function choisirTemps(){if($('dialog'))return;const d=dlg('choix'),I={5:'おちゃ',10:'でんしゃ',20:'えんぴつ',30:'つき'};
+  d.innerHTML=`<h2>Combien de temps par jour ?</h2><p>Les niveaux trop longs seront coupés en étapes. Rien n’est sauté, tu avances seulement à ton rythme.</p><div class="temps4">${[5,10,20,30].map(m=>`<button data-m="${m}">${pic(I[m])}<b>${m} minutes</b><small>${PACE[m].n}</small></button>`).join('')}</div><p class="soft">Tu peux changer quand tu veux dans les réglages.</p>`;
+  $$('[data-m]',d).forEach(b=>b.onclick=()=>{reglerTemps(+b.dataset.m);d.close();route()});d.showModal()}
+// On attend un instant la sauvegarde en ligne : le choix a peut-être déjà été fait sur un autre appareil
+const demanderTemps=()=>setTimeout(()=>{if(!S.pace.m&&!RUN&&$('.home')&&!$('.voyage'))choisirTemps()},window.claude?.use&&sync==='wait'?2200:350);
 function toggleAmb(){SET.amb=!SET.amb;keep('sm-set',SET);SET.amb?AMB.start():AMB.stop();ambBtn()}
 function ambBtn(){const b=$('#amb');b.setAttribute('aria-pressed',SET.amb);b.title=SET.amb?'Couper les sons d’ambiance':'Allumer les sons d’ambiance'}
 $('#amb').onclick=toggleAmb;ambBtn();
 function route(){RUN=null;hush();TRIP++;$$('.voyage').forEach(x=>x.remove());document.body.classList.remove('trajet');setNow();setDesk(false);keys=null;refresh();$$('dialog').forEach(d=>d.close());const h=location.hash.slice(1)||'carte',[p,x]=h.split('-');
   $$('nav a').forEach(a=>{const on=a.hash.slice(1)===(/^(ligne|ville|fete)/.test(p)?'carte':p);on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')});
   const v={album,reviser:salon,reglages:settings,fete}[p];document.body.className=p==='ligne'?'':p==='ville'&&stopOf(x)?'ville':v?p:'carte';AMB.set({reviser:'salon',fete:'fete'}[p]||'air');scrollTo(0,0);
-  if(p==='ligne')return lineView(x);if(p==='ville'&&stopOf(x))return arrive(x);(v||home)()}
+  if(p==='ligne')return lineView(x);if(p==='ville'&&stopOf(x))return arrive(x);(v||home)();if(!v)demanderTemps()}
 addEventListener('hashchange',()=>{MAPX=null;route()});route();
 {const r=read('sm-run');if(r&&!r.pt)keep('sm-run',null);else if(r&&r.i>0&&Date.now()-(read('sm-at')||0)<45e3)run(r);setInterval(()=>{if(RUN&&!document.hidden)keep('sm-at',Date.now())},5000)}
-connect(()=>{if(!RUN&&!$('.end')&&!$('dialog')&&!$('.voyage')&&!$('.sert'))route();else refresh()});
+connect(()=>{if(S.pace.m)$('dialog.choix')?.close();if(!RUN&&!$('.end')&&!$('dialog')&&!$('.voyage')&&!$('.sert'))route();else refresh()});
