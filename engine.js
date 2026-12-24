@@ -43,19 +43,25 @@ const inLine=l=>LV.filter(v=>v.line===l);
 
 // ---------- état et sauvegarde ----------
 const DEV=(()=>{try{let d=localStorage.getItem('sm-dev');if(!d)localStorage.setItem('sm-dev',d=Math.random().toString(36).slice(2,8));return d}catch{return'x'}})();
-let S={levels:{},cards:{},days:{}}, SET={voice:true,romaji:false,rate:.85}, sync='local';
+let S={levels:{},cards:{},days:{},log:{},stamps:{},quest:{},cat:{n:'',t:0}}, SET={voice:true,romaji:false,rate:.85,strict:1,amb:false}, sync='local';
 const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}}, keep=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v))}catch{}};
 Object.assign(S,read('sm-state')||{});Object.assign(SET,read('sm-set')||{});
+// première ouverture de la version 2 : les jours déjà étudiés gardent leur tampon
+const backfill=()=>{if(!Object.keys(S.stamps).length)for(const[d,v]of Object.entries(S.days))if(+d<day()&&Object.values(v).reduce((a,b)=>a+b,0)>=180)S.stamps[d]=1};
 const canon=o=>o&&typeof o==='object'?'{'+Object.keys(o).sort().map(k=>JSON.stringify(k)+':'+canon(o[k])).join()+'}':JSON.stringify(o)??'null';
 const num=v=>Number.isFinite(+v)?+v:0;
 function merge(a,b={}){// réunit deux appareils : meilleure note, carte la plus récente, temps par appareil
-  const o={levels:{},cards:{},days:{}};
+  const o={levels:{},cards:{},days:{},log:{},stamps:{},quest:{},cat:{n:'',t:0}};
   for(const src of[a,b]){
+    for(const[k,v]of Object.entries(src.stamps||{}))if(+k>19e3)o.stamps[k]=Math.max(o.stamps[k]||0,Math.min(2,num(v)));
+    for(const[k,v]of Object.entries(src.quest||{}))if(+k>=day()-1&&Array.isArray(v?.l)&&(!o.quest[k]||num(v.t)<o.quest[k].t))o.quest[k]={t:num(v.t),l:v.l.map(String).filter(x=>QUEST[x.split(':')[0]])};
+    if(num(src.cat?.t)>o.cat.t)o.cat={n:String(src.cat.n||'').slice(0,14),t:num(src.cat.t)};
+    for(const[k,v]of Object.entries(src.log||{}))if(+k>=day()-14){const c=o.log[k]||={};for(const[d,m]of Object.entries(v)){const e=c[d]||={};for(const[x,n]of Object.entries(m))e[x]=Math.max(e[x]||0,num(n))}}
     for(const[k,v]of Object.entries(src.levels||{}))if(BY[k]){const c=o.levels[k]||{s:0,v:0};o.levels[k]={s:Math.max(c.s,num(v.s)),v:Math.max(c.v,num(v.v))}}
     for(const[k,v]of Object.entries(src.cards||{})){const c=o.cards[k];if(!c||num(v.t)>c.t)o.cards[k]={b:num(v.b),d:num(v.d),t:num(v.t),x:num(v.x)}}
     for(const[k,v]of Object.entries(src.days||{}))if(+k>day()-60){const c=o.days[k]||={};for(const[d,s]of Object.entries(v))c[d]=Math.max(c[d]||0,num(s))}}
   return o}
-let ref=null,remote=null,busy=false,timer=0;
+let ref=null,remote=null,busy=false,timer=0;backfill();
 function save(){keep('sm-state',S);push()}
 function push(){if(!ref||remote===null)return;clearTimeout(timer);timer=setTimeout(async()=>{
   if(busy)return push();const c=canon(S);if(c===remote)return;busy=true;
@@ -66,7 +72,7 @@ async function connect(onChange){
   if(!window.claude?.use)return;setSync('wait');
   try{const[db,user]=await Promise.all([claude.use('db'),claude.use('user')]);const id=await user?.id();if(!db||!id)return setSync('local');
     const slow=setTimeout(()=>setSync('err'),10000);ref=db.doc(`data/users/${id}/progress`);
-    ref.onSnapshot(s=>{if(s.metadata.hasPendingWrites)return;const d=s.exists?s.data():{},before=canon(S);S=merge(S,d);keep('sm-state',S);
+    ref.onSnapshot(s=>{if(s.metadata.hasPendingWrites)return;const d=s.exists?s.data():{},before=canon(S);S=merge(S,d);backfill();keep('sm-state',S);
       if(!s.metadata.fromCache){clearTimeout(slow);remote=s.exists?canon(d):'';setSync('ok');if(canon(S)!==remote)push()}
       if(canon(S)!==before)onChange()},()=>{clearTimeout(slow);ref=null;setSync('err')})
   }catch{setSync('local')}}
@@ -85,11 +91,21 @@ function refresh(){KNOWN=new Set(learned().join(''));if([...KNOWN].length&&KNOWN
 
 // ---------- mémoire espacée ----------
 const GAP=[0,1,3,7,16,35,90];
-function grade(id,ok){const t=day(),c=S.cards[id]||{b:0,d:t,x:0,t:0};
+function grade(id,ok,drill){const t=day(),c=S.cards[id]||{b:0,d:t,x:0,t:0};
+  if(ok&&drill&&c.b===0&&t<c.d)return void(S.cards[id]={b:1,d:t+1,x:c.x,t:Date.now()});// un signe retombé à zéro se rattrape dès l'entraînement
   if(!ok)S.cards[id]={b:Math.max(0,c.b-2),d:t+1,x:c.x+1,t:Date.now()};
   else if(t>=c.d){const b=Math.min(6,c.b+1);S.cards[id]={b,d:t+GAP[b],x:c.x,t:Date.now()}}}
 const due=(t=day())=>Object.keys(S.cards).filter(k=>S.cards[k].d<=t&&cardOf(k)).sort((a,b)=>S.cards[a].d-S.cards[b].d||S.cards[a].b-S.cards[b].b);
 const mastery=k=>{const r=S.cards['r'+k],w=S.cards['w'+k];return r||w?((r?.b||0)+(w?w.b:r.b))/12:0};
+// Étoiles : 0 à 5, moitié lecture, moitié écriture
+const five=(a,b)=>{const r=S.cards[a],w=S.cards[b];return r||w?Math.floor(((r?Math.min(5,r.b):0)+(w?Math.min(5,w.b):0))/2):0};
+const star5=k=>five('r'+k,'w'+k), word5=w=>five('m'+w.k,'e'+w.k);
+const signs=l=>learned(l).filter(k=>INFO[k].row!=='tt');
+const isDue=k=>['r'+k,'w'+k].some(c=>S.cards[c]&&S.cards[c].d<=day());
+const errs=k=>(S.cards['r'+k]?.x||0)+(S.cards['w'+k]?.x||0);
+// À retravailler : signes déjà ratés et encore à 0 ou 1 étoile, les plus fragiles d'abord
+const fragile=l=>signs(l).filter(k=>errs(k)&&star5(k)<=1).sort((a,b)=>star5(a)-star5(b)||errs(b)-errs(a));
+const weakest=n=>uniq([...fragile(),...signs().sort((a,b)=>star5(a)-star5(b)||errs(b)-errs(a))]).slice(0,n);
 const WORDS=WORD_SETS.flatMap((s,i)=>s[2].map(w=>({k:w[0],fr:w[1],say:w[2]||w[0],set:i}))), WBY=Object.fromEntries(WORDS.map(w=>[w.k,w]));
 const phr=(l,i,j)=>{const p=(l==='p'?PHRASES[i][3]:TRAVEL[i][2])[j];return p&&{id:`${l}${i}.${j}`,jp:p[0],fr:p[1],say:p[2],l,i}};
 const phrs=(l,i)=>(l==='p'?PHRASES[i][3]:TRAVEL[i][2]).map((_,j)=>phr(l,i,j));
@@ -104,9 +120,15 @@ const loadVoice=()=>{try{const v=speechSynthesis.getVoices().filter(x=>/^ja/i.te
 loadVoice();try{speechSynthesis.addEventListener('voiceschanged',loadVoice)}catch{}
 window.claude?.use?.('tts').then(t=>TTS=t,()=>{});
 const canHear=()=>SET.voice&&!!(VOICE||TTS);
+// La voix ne passe jamais avant la réponse, sauf si l'écoute EST la question. speak() se résout quand la lecture est finie.
+let voiceNo=0;
+function hush(){voiceNo++;try{speechSynthesis.cancel()}catch{}try{Promise.resolve(TTS?.stop?.()).catch(()=>{})}catch{}duck(false)}
 function speak(t){t=plain(t).replace(/ /g,'');if([...t].length<=2&&INFO[t])t=toKata(t);
-  if(VOICE){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.voice=VOICE;u.lang='ja-JP';u.rate=SET.rate;speechSynthesis.speak(u)}catch{}}
-  else TTS?.speak(t,{language:'ja',rate:Math.max(.7,SET.rate)}).catch(e=>{if(e?.code==='not_granted')TTS=null})}
+  voiceNo++;try{speechSynthesis.cancel()}catch{}const me=voiceNo,end=()=>{if(me===voiceNo)duck(false)};duck(true);
+  if(VOICE)return new Promise(ok=>{try{const u=new SpeechSynthesisUtterance(t);u.voice=VOICE;u.lang='ja-JP';u.rate=SET.rate;u.onend=u.onerror=()=>{end();ok()};speechSynthesis.speak(u)}catch{end();ok()}});
+  if(!TTS){end();return Promise.resolve()}
+  return TTS.speak(t,{language:'ja',rate:Math.max(.7,SET.rate)}).catch(e=>{if(e?.code==='not_granted')TTS=null}).then(end)}
+let duck=()=>{};// remplacé par ambient.js : baisse l'ambiance pendant la voix
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let micOff=!SR;
 const norm=s=>toHira(s).replace(/[\s、。？！!?.,|]/g,'');
 function near(a,b){a=[...norm(a)];b=[...norm(b)];let p=b.map((_,i)=>i+1);p.unshift(0);for(let i=1;i<=a.length;i++){const q=[i];for(let j=1;j<=b.length;j++)q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=q}return 1-p[b.length]/Math.max(a.length,b.length,1)}
@@ -122,17 +144,17 @@ const X={
   read:(k,pool)=>mk({ask:'Comment se lit ce signe ?',big:k,ja:1,say:k,cards:['r'+k]},rom(k),decoys(k,pool,3,rom).map(rom)),
   find:(k,pool)=>mk({ask:'Quel signe se lit ainsi ?',big:rom(k),optJa:1,say:k,after:1,cards:['r'+k]},k,decoys(k,pool,3,x=>x).filter(x=>rom(x)!==rom(k))),
   hear:(k,pool)=>canHear()?mk({ask:'Quel signe entends-tu ?',snd:k,optJa:1,cards:['r'+k]},k,decoys(k,pool,3,x=>x).filter(x=>rom(x)!==rom(k))):X.find(k,pool),
-  trace:k=>k.length>1?{t:'write',ask:'Écris ce son de mémoire',big:rom(k),k,say:k,cards:['w'+k]}:{t:'trace',mode:'mem',k,cards:['w'+k]},
+  trace:k=>k.length>1?{t:'write',ask:'Écris ce son de mémoire',big:rom(k),k,say:k,dict:1,cards:['w'+k]}:{t:'trace',mode:'mem',k,cards:['w'+k]},
   pairs:(ks)=>({t:'pairs',items:ks.map(k=>[k,rom(k)])}),
-  twin:(k)=>{const h=toHira(k);return mk({ask:'Quel hiragana a le même son ?',big:k,ja:1,optJa:1,cards:['r'+k]},h,decoys(h,learned('h').filter(x=>x.length===h.length),3,rom))},
+  twin:(k)=>{const h=toHira(k);return mk({ask:'Quel hiragana a le même son ?',big:k,ja:1,optJa:1,say:k,cards:['r'+k]},h,decoys(h,learned('h').filter(x=>x.length===h.length),3,rom))},
   spell:(w)=>{const all=WORDS.filter(x=>x.k!==w.k&&romaji(x.k)!==romaji(w.k));const near2=all.sort((a,b)=>Math.abs(a.k.length-w.k.length)-Math.abs(b.k.length-w.k.length)||(b.k[0]===w.k[0])-(a.k[0]===w.k[0])).slice(0,8);
     return mk({ask:'Déchiffre ce mot',big:w.k,ja:1,md:1,say:w.say,note:`C’est le mot « ${w.fr} ».`,cards:[]},romaji(w.k),shuf(near2).slice(0,3).map(x=>romaji(x.k)))},
-  mean:(p,pool)=>mk({ask:'Que veut dire ceci ?',big:p.jp||p.k,ja:1,md:1,aid:1,say:p.say,auto:1,one:1,cards:[p.id||'m'+p.k]},p.fr,frs(p,pool)),
+  mean:(p,pool)=>mk({ask:'Que veut dire ceci ?',big:p.jp||p.k,ja:1,md:1,aid:1,say:p.say,one:1,cards:[p.id||'m'+p.k]},p.fr,frs(p,pool)),
   hearM:(p,pool)=>canHear()?mk({ask:'Écoute. Qu’est-ce que cela veut dire ?',snd:p.say,one:1,reveal:p.jp||p.k,cards:[p.id||'m'+p.k]},p.fr,frs(p,pool)):X.mean(p,pool),
   toJp:(p,pool)=>mk({ask:'Comment le dit-on ?',big:p.fr,sm:1,optJa:1,mid:1,aid:1,one:!!p.jp,say:p.say,after:1,cards:[p.id||'m'+p.k]},p.jp||p.k,shuf(pool.filter(x=>x.fr!==p.fr)).slice(0,3).map(x=>x.jp||x.k)),
   build:w=>{const c=[...w.k];const kata=/[ァ-ヶ]/.test(c[0]);const src=uniq(CONFUSE.filter(g=>c.some(x=>g.includes(x))).join('')+(kata?'アイスン':'あいのか')).filter(x=>!c.includes(x)&&/[ァ-ヶ]/.test(x)===kata);
     return{t:'build',ask:'Compose le mot',fr:w.fr,say:w.say,tiles:shuf([...c,...shuf(src).slice(0,3)]),ans:c,cards:['e'+w.k]}},
-  write:w=>({t:'write',ask:'Écris le mot de mémoire',big:w.fr,k:w.k,say:w.say,hearIt:1,cards:['e'+w.k]}),
+  write:w=>({t:'write',ask:'Écris le mot de mémoire',big:w.fr,k:w.k,say:w.say,cards:['e'+w.k]}),
   order:p=>{const a=p.jp.split(' ');let t=shuf(a);if(t.join()===a.join())t=[...a].reverse();return{t:'build',ask:'Remets la phrase dans l’ordre',fr:p.fr,say:p.say,tiles:t,ans:a,sent:1,cards:[p.id]}},
   cloze:p=>{const a=p.jp.split(' '),ix=a.map((x,i)=>BAD[x]&&i?i:-1).filter(i=>i>0);if(!ix.length)return X.order(p);const i=shuf(ix)[0];
     return mk({ask:`« ${p.fr} »`,big:a.map((x,j)=>j===i?'＿':x).join(' '),ja:1,md:1,aid:1,optJa:1,say:p.say,after:1,cards:[p.id]},a[i],BAD[a[i]])}
@@ -187,3 +209,35 @@ function buildReview(n=20){
     if(c.t==='m')return h?X.hearM(c.w,WORDS):X.toJp(c.w,WORDS);if(c.t==='e')return h?X.write(c.w):X.build(c.w);
     const pool=phrs(c.t,c.p.i);return h&&c.p.jp.includes(' ')?X.order(c.p):X.hearM(c.p,pool)}).sort(()=>Math.random()-.5)}
 const rowOf=k=>rowsOf(INFO[k].line).flat().find(r=>r[0]===INFO[k].row)[2].map(x=>x[0]);
+// Entraînement ciblé : chaque signe est tracé, lu, entendu puis tracé à nouveau
+function buildDrill(ks){const pool=uniq([...signs(),...ks.flatMap(rowOf)]);
+  return[...shuf(ks).map(X.trace),...inter(ks.map(k=>X.read(k,pool.filter(x=>INFO[x].line===INFO[k].line))),ks.map(k=>X.hear(k,pool.filter(x=>INFO[x].line===INFO[k].line)))),...shuf(ks).map(X.trace)]}
+const buildTrace=()=>uniq([...pick(signs(),10,k=>'w'+k)]).map(X.trace);
+const buildEar=()=>{const p=signs();return pick(p,10,k=>'r'+k).map(k=>X[canHear()?'hear':'find'](k,p.filter(x=>INFO[x].line===INFO[k].line)))};
+
+// ---------- chaque jour : missions, tampon, série ----------
+const QUEST={
+  rev:{t:n=>`Arroser le jardin : ${n} carte${n>1?'s':''} à revoir`,go:'Arroser'},
+  fix:{t:n=>`Retravailler ${n} signes fragiles`,go:'S’entraîner'},
+  tr:{t:n=>`Tracer ${n} signes de mémoire`,go:'Tracer'},
+  ear:{t:n=>`Reconnaître ${n} sons à l’oreille`,go:'Écouter'},
+  rd:{t:n=>`Lire ${n} signes sans erreur`,go:'Lire'},
+  lv:{t:n=>n>1?`Réussir ${n} niveaux`:'Réussir un niveau',go:'Partir'}};
+const logSum=(k,t=day())=>Object.values(S.log[t]||{}).reduce((s,d)=>s+(d[k]||0),0);
+function bump(k,n=1){const d=(S.log[day()]||={})[DEV]||={};d[k]=(d[k]||0)+n}
+function quests(){const t=day();
+  if(!S.quest[t]){const n=signs().length,d=due().length,l=[];
+    if(n<5)l.push('lv:2','tr:5',canHear()?'ear:5':'rd:10');
+    else{if(d>=3)l.push(`rev:${Math.min(15,d)}`);l.push('fix:3');if(l.length<2)l.push(t%2&&canHear()?'ear:8':'tr:8');l.push('lv:1')}
+    S.quest={[t]:{t:Date.now(),l}}}
+  return S.quest[t].l.map(q=>{const[k,g]=q.split(':');return{k,g:+g,n:Math.min(+g,logSum(k)),done:logSum(k)>=+g,txt:QUEST[k].t(+g),go:QUEST[k].go}})}
+// Donne le tampon du jour (1), puis le tampon doré (2) ; renvoie le nouveau tampon, sinon 0
+function stampDay(){const q=quests(),n=q.filter(x=>x.done).length,v=n===q.length?2:n?1:0,t=day();if(v>(S.stamps[t]||0)){S.stamps[t]=v;return v}return 0}
+// Série : un jour de repos gagné tous les 7 jours (2 en réserve au plus), dépensé tout seul
+function streak(){const t=day(),ds=Object.keys(S.stamps).map(Number).filter(d=>d<=t),used=new Set(),at={};let n=0,rest=0,best=0;
+  if(ds.length)for(let d=Math.min(...ds);d<=t;d++){if(S.stamps[d]){n++;at[d]=n;if(n%7===0)rest=Math.min(2,rest+1);best=Math.max(best,n)}
+    else if(d<t){if(n&&rest){rest--;used.add(d)}else n=0}}
+  return{n,rest,best,used,at,total:ds.length}}
+const RARE={7:'七',30:'月',100:'百'};
+// Exigence du tracé : monte avec la mémoire du signe, décalée par le réglage (0 souple, 1 normal, 2 strict)
+const strictOf=(k,test)=>Math.max(0,Math.min(1,.15+.13*Math.min(5,S.cards['w'+k]?.b||0)+(test?.25:0)+(SET.strict-1)*.3));

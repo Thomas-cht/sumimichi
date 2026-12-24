@@ -1,4 +1,5 @@
-// Zone de tracé : compare chaque trait dessiné au trait de référence (forme, place, sens, ordre).
+// Zone de tracé : l'encre de l'élève reste sur la feuille ; chaque trait est comparé au trait de référence
+// (longueur, début, fin, forme, direction, place, ordre). s = exigence, de 0 (souple) à 1 (stricte).
 const NS='http://www.w3.org/2000/svg', N=32, LAB=document.getElementById('lab'), CACHE={};
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const plen=p=>{let s=0;for(let i=1;i<p.length;i++)s+=dist(p[i-1],p[i]);return s};
@@ -15,27 +16,40 @@ function refPts(d){
   const L=e.getTotalLength(),p=[];for(let i=0;i<N;i++){const q=e.getPointAtLength(L*i/(N-1));p.push([q.x,q.y])}
   e.remove();return CACHE[d]=p}
 const mean=(a,b)=>a.reduce((s,p,i)=>s+dist(p,b[i]),0)/a.length;
-const center=p=>{const x=p.reduce((s,q)=>s+q[0],0)/p.length,y=p.reduce((s,q)=>s+q[1],0)/p.length;return p.map(q=>[q[0]-x,q[1]-y])};
-// Résultat : {ok, why} ; why = 'sens' | 'forme' | 'place' | 'court'
-function judge(user,d,mode){
-  const r=refPts(d),Lr=plen(r);
-  // lisse le tremblement de la main avant de mesurer
-  let u=resample(user);for(let z=0;z<3;z++)u=u.map((p,i)=>i&&i<N-1?[(u[i-1][0]+2*p[0]+u[i+1][0])/4,(u[i-1][1]+2*p[1]+u[i+1][1])/4]:p);
-  const Lu=plen(u);
-  const g=mode==='guide',small=Lr<24,closed=dist(r[0],r[N-1])<Lr*.25;
-  if(Lu<2)return{ok:false,why:'court',D:99};
-  const uc=center(u),rc=center(r),rev=[...uc].reverse();
-  const D=mean(u,r),C=mean(uc,rc),R=mean(rev,rc),ratio=Lu/Lr;
-  const tolC=(g?5:6)+Lr*(g?.07:.085),tolD=g?15:25;
-  if(R<C*.7&&!closed&&R<tolC)return{ok:false,why:'sens',D};
-  const shape=Math.min(C,closed?R:99);
-  if(shape>Math.min(tolC,g?13:17)||ratio>(small?3.2:2)||ratio<(small?.3:.5))return{ok:false,why:'forme',D};
-  return D>tolD?{ok:false,why:'place',D}:{ok:true,D}}
-function check(user,ds,i,mode){
-  const a=judge(user,ds[i],mode);
-  for(let j=i+1;j<ds.length;j++){const b=judge(user,ds[j],mode);
-    if(b.ok&&(!a.ok||(mode==='guide'&&a.D>8&&b.D<a.D*.5)))return{ok:false,why:'ordre'}}
+const mid=p=>[p.reduce((s,q)=>s+q[0],0)/p.length,p.reduce((s,q)=>s+q[1],0)/p.length];
+const shift=(p,v)=>p.map(q=>[q[0]-v[0],q[1]-v[1]]), center=p=>shift(p,mid(p));
+// lisse le tremblement de la main avant de mesurer
+function smooth(user){let u=resample(user);for(let z=0;z<3;z++)u=u.map((p,i)=>i&&i<N-1?[(u[i-1][0]+2*p[0]+u[i+1][0])/4,(u[i-1][1]+2*p[1]+u[i+1][1])/4]:p);return u}
+// le modèle est lissé de la même façon, sinon les zigzags (そ, る, ね) paraissent trop courts
+const SOFT={}, softRef=d=>SOFT[d]||=smooth(refPts(d));
+// écart moyen de direction, en degrés
+function turn(u,r){let s=0,n=0;for(let i=4;i<N;i+=3){const a=Math.atan2(u[i][1]-u[i-4][1],u[i][0]-u[i-4][0]),b=Math.atan2(r[i][1]-r[i-4][1],r[i][0]-r[i-4][0]);let d=Math.abs(a-b);if(d>Math.PI)d=2*Math.PI-d;s+=d;n++}return s/n*180/Math.PI}
+// Le trait suit-il bien le modèle, mais en s'arrêtant avant la fin ? Renvoie la part du modèle parcourue.
+function reach(u,r){const at=q=>{const x=q*(N-1),i=Math.min(N-2,Math.floor(x)),t=x-i;return[r[i][0]+(r[i+1][0]-r[i][0])*t,r[i][1]+(r[i+1][1]-r[i][1])*t]};
+  const u0=shift(u,u[0]),r0=r[0];let best=1,low=1e9,full=0;
+  for(let p=.3;p<=1.001;p+=.05){let s=0;for(let i=0;i<N;i++){const q=at(p*i/(N-1));s+=Math.hypot(u0[i][0]-q[0]+r0[0],u0[i][1]-q[1]+r0[1])}s/=N;if(s<low){low=s;best=p}full=s}
+  return low<full*.62?best:1}
+// Résultat : {ok, why, D} ; why = court | long | sens | forme | place
+function judge(user,d,{mode='mem',s=.4,off=null}={}){
+  const r=softRef(d),Lr=plen(r),g=mode!=='mem',small=Lr<24;
+  let u=smooth(user);const Lu=plen(u),raw=u;if(off&&!g)u=shift(u,off);
+  const D=mean(u,r);if(Lu<2)return{ok:false,why:'court',D:99};
+  const closed=dist(r[0],r[N-1])<Lr*.25,uc=center(u),rc=center(r),C=mean(uc,rc),R=mean([...uc].reverse(),rc),ratio=Lu/Lr;
+  const tolC=Math.min(g?7.5:9.5,4+.06*Lr)-s*(1+.015*Lr);
+  if(!closed&&R<C*.7&&R<tolC*1.4)return{ok:false,why:'sens',D};
+  if(ratio<(small?.5:.74)+.08*s||(!small&&reach(raw,r)<.84))return{ok:false,why:C<tolC*1.8||ratio<.5?'court':'forme',D};
+  if(ratio>(small?2.3:1.5)-.2*s)return{ok:false,why:C<tolC*1.5?'long':'forme',D};
+  if(C>tolC||turn(u,r)>(small?48:36)-8*s)return{ok:false,why:'forme',D};
+  const tolD=g?9-2*s:(off?15:21)-5*s,ends=g?12-3*s:(off?18:24)-6*s;
+  return D>tolD||dist(u[0],r[0])>ends||dist(u[N-1],r[N-1])>ends+1?{ok:false,why:'place',D}:{ok:true,D}}
+function check(user,ds,i,o){
+  const a=judge(user,ds[i],o);
+  for(let j=i+1;j<ds.length;j++){const b=judge(user,ds[j],o);if(b.ok&&(!a.ok||(b.D<a.D*.5&&a.D>7)))return{ok:false,why:'ordre'}}
   return a}
+// Décalage moyen des traits déjà posés : un signe écrit un peu à côté reste un signe juste
+function drift(drawn,ds){if(!drawn.length)return null;const v=drawn.map((u,i)=>{const a=mid(resample(u)),b=mid(refPts(ds[i]));return[a[0]-b[0],a[1]-b[1]]}),m=mid(v),l=Math.hypot(...m),k=l>10?10/l:1;return[m[0]*k,m[1]*k]}
+// Précision du signe entier, de 0 à 100
+function score(drawn,ds){const off=drift(drawn,ds);let s=0,w=0;drawn.forEach((u,i)=>{const r=softRef(ds[i]),p=shift(smooth(u),off),L=Math.max(12,plen(r));s+=L*(.65*mean(center(p),center(r))+.35*mean(p,r));w+=L});return Math.max(0,Math.min(100,Math.round(106-9.5*s/w)))}
 // Une fois le signe fini : le dessin ressemble-t-il davantage à un autre signe du même alphabet ?
 const SMALL='ぁぃぅぇぉっゃゅょァィゥェォッャュョ';
 function lookalike(drawn,ch){
@@ -44,28 +58,61 @@ function lookalike(drawn,ch){
   const kata=c=>c>='ァ',mine=cost(STROKES[ch]);let best=null,low=mine*.72;
   if(mine>2.2)for(const[c,ds]of Object.entries(STROKES))if(c!==ch&&c!=='ー'&&!SMALL.includes(c)&&kata(c)===kata(ch)&&ds.length===drawn.length){const k=cost(ds);if(k<low){low=k;best=c}}
   return best}
-const WHY={sens:'Bon trait, mais dans l’autre sens.',ordre:'Ce trait vient plus tard.',forme:'La forme ne correspond pas.',place:'Bonne forme, mais pas au bon endroit.',court:'Trait trop court.'};
-const GRID='<line class="gd" x1="54.5" y1="3" x2="54.5" y2="106"/><line class="gd" x1="3" y1="54.5" x2="106" y2="54.5"/>';
+
+// ---------- l'encre ----------
+// Trait de pinceau : épais quand la main ralentit, fin quand elle file. p = [[x, y, temps], ...]
+function brush(p,ended){
+  const f=x=>x.toFixed(1),dot=(x,y,r)=>`M${f(x-r)} ${f(y)}a${f(r)} ${f(r)} 0 1 1 ${f(2*r)} 0a${f(r)} ${f(r)} 0 1 1 ${f(-2*r)} 0z`;
+  if(p.length<2)return dot(p[0][0],p[0][1],2.6);
+  let w=[],v=0;const L=plen(p);
+  for(let i=0;i<p.length;i++){const a=p[Math.max(0,i-1)],q=p[i],dt=Math.max(4,(q[2]||0)-(a[2]||0));v=v*.7+.3*dist(a,q)/dt;w.push(3.7-Math.min(1.9,v*7))}
+  const fast=v>.09;let run=0,out='';
+  for(let i=0;i<p.length;i++){if(i)run+=dist(p[i-1],p[i]);let r=w[i]*Math.min(1,.62+run/9);if(ended&&fast&&L>14)r*=Math.min(1,.3+(L-run)/12);w[i]=r}
+  for(let i=0;i<p.length;i++){const[x,y]=p[i];out+=dot(x,y,w[i]);
+    if(i){const[a,b]=p[i-1],l=dist(p[i-1],p[i]);if(l>.05){const nx=-(y-b)/l,ny=(x-a)/l,r=w[i-1],q=w[i];out+=`M${f(a+nx*r)} ${f(b+ny*r)}L${f(a-nx*r)} ${f(b-ny*r)}L${f(x-nx*q)} ${f(y-ny*q)}L${f(x+nx*q)} ${f(y+ny*q)}z`}}}
+  return out}
+
+const WHY={sens:'Bon trait, mais dans l’autre sens.',ordre:'Ce trait vient plus tard.',forme:'La forme ne correspond pas encore.',place:'Bonne forme, mais pas au bon endroit.',court:'Trait pas terminé : va jusqu’au bout.',long:'Trait trop long : arrête-toi plus tôt.'};
+const AID=['','Pars du point rouge.','Suis la flèche.','Repasse sur le modèle rouge.','Regarde le geste, puis refais-le.'];
+const GRID='<path class="gd" d="M54.5 5V104M5 54.5H104"/>';
 const inkPaths=(ds,cls='ink')=>ds.map(d=>`<path class="${cls}" d="${d}"/>`).join('');
-const demoPaths=ds=>{let w=0;return ds.map(d=>{const t=Math.max(.3,plen(refPts(d))/130),s=`<path class="ink draw" pathLength="1" style="--t:${t}s;--w:${w}s" d="${d}"/>`;w+=t+.18;return s}).join('')};
-// mode : 'guide' (modèle visible) ou 'mem' (de mémoire). done({ok, fails, hint})
-function traceBox(host,ch,mode,done){
-  const ds=STROKES[ch];let i=0,fails=0,here=0,hint=false,drawn=[],pts=null,live=null,demo=0;
-  host.innerHTML=`<svg class="box" viewBox="0 0 109 109" role="img" aria-label="Zone de tracé">${GRID}<g class="a"></g><g class="b"></g><g class="c"></g></svg><p class="tip" aria-live="polite"></p>`;
+const demoPaths=(ds,cls='')=>{let w=0;return ds.map(d=>{const t=Math.max(.3,plen(refPts(d))/110),s=`<path class="ink draw ${cls}" pathLength="1" style="--t:${t}s;--w:${w}s" d="${d}"/>`;w+=t+.2;return s}).join('')};
+const demoTime=ds=>ds.reduce((w,d)=>w+Math.max(.3,plen(refPts(d))/110)+.2,0)*1000+700;
+// Flèche posée sur le début du trait
+function arrow(d){const r=refPts(d),L=plen(r),n=Math.max(7,Math.min(N-1,Math.round((N-1)*Math.min(1,Math.max(.4,16/L))))),p=r.slice(0,n+1),a=p[n],b=p[n-3],t=Math.atan2(a[1]-b[1],a[0]-b[0]),w=q=>`${(a[0]-6.5*Math.cos(t+q)).toFixed(1)} ${(a[1]-6.5*Math.sin(t+q)).toFixed(1)}`;
+  return`<path class="ar" d="M${p.map(q=>q.map(x=>x.toFixed(1)).join(' ')).join('L')}M${w(.55)}L${a.map(x=>x.toFixed(1)).join(' ')}L${w(-.55)}"/>`}
+// mode : guide (modèle visible), pale (modèle à peine visible), mem (de mémoire).
+// done({ok, fails, hint, alike, score, drawn})
+function traceBox(host,ch,o,done){
+  const{mode,s=.4,onInk}=typeof o==='string'?{mode:o}:o,ds=STROKES[ch];
+  let i=0,fails=0,here=0,hint=false,drawn=[],pts=null,live=null,demo=0,over=false;
+  host.innerHTML=`<svg class="box" viewBox="0 0 109 109" role="img" aria-label="Feuille où tracer le signe">${GRID}<g></g><g></g><g></g></svg><p class="tip" aria-live="polite"></p>`;
   const svg=host.firstChild,[A,B,C]=svg.querySelectorAll('g'),tip=host.lastChild;
   const say=(t,ko)=>{tip.textContent=t;tip.className='tip'+(ko?' ko':'')};
+  const rung=()=>mode==='guide'?Math.min(4,here+1):Math.min(4,here);// aide affichée pour le trait en cours
   function paint(){
-    A.innerHTML=(mode==='guide'?inkPaths(ds.slice(i),'gh'):'')+(here>=2&&i<ds.length?inkPaths([ds[i]],'hint'):'');
-    B.innerHTML=inkPaths(ds.slice(0,i));
-    if(i<ds.length&&(mode==='guide'||here>=2)){const[x,y]=refPts(ds[i])[0];A.innerHTML+=`<circle cx="${x}" cy="${y}" r="4.4"/><text x="${x}" y="${y+2.2}">${i+1}</text>`}}
-  const at=e=>{const r=svg.getBoundingClientRect();return[(e.clientX-r.left)*109/r.width,(e.clientY-r.top)*109/r.height]};
-  svg.onpointerdown=e=>{if(i>=ds.length||pts)return;e.preventDefault();clearTimeout(demo);C.innerHTML='';paint();svg.setPointerCapture(e.pointerId);pts=[at(e)];live=document.createElementNS(NS,'path');live.setAttribute('class','me');C.append(live)};
-  svg.onpointermove=e=>{if(!pts)return;const p=at(e);if(dist(p,pts[pts.length-1])>.7){pts.push(p);live.setAttribute('d','M'+pts.map(q=>q.map(v=>v.toFixed(1)).join()).join('L'))}};
-  svg.onpointercancel=()=>{pts=null;live?.remove()};
-  svg.onpointerup=()=>{if(!pts)return;const u=pts,l=live;pts=null;
-    const v=check(u,ds,i,mode);
-    if(v.ok){l.remove();drawn[i]=u;i++;here=0;say(i<ds.length?`Trait ${i} sur ${ds.length}`:'');paint();if(i===ds.length){const alike=mode==='mem'&&!hint?lookalike(drawn,ch):null;setTimeout(()=>done({ok:!alike&&!hint&&fails<=(mode==='guide'?2:1),fails,hint,alike}),420)}}
-    else{l.setAttribute('class','bad');setTimeout(()=>l.remove(),520);fails++;here++;if(here>=2&&mode==='mem')hint=true;paint();say(WHY[v.why]+(here===2?' Suis le modèle rouge.':''),true)}};
+    let h=mode==='mem'?'':inkPaths(ds.slice(i),mode==='guide'?'gh':'gh pale');
+    if(i<ds.length){const k=rung(),[x,y]=refPts(ds[i])[0];
+      if(k>=3)h+=inkPaths([ds[i]],'hint');if(k===2||k===3)h+=arrow(ds[i]);
+      if(k>=1)h+=`<circle cx="${x}" cy="${y}" r="4.4"/><text x="${x}" y="${y+2.2}">${i+1}</text>`}
+    A.innerHTML=h}
+  const inked=(u,cls='me')=>{const e=document.createElementNS(NS,'path');e.setAttribute('class',cls);e.setAttribute('d',brush(u,true));return e};
+  const at=e=>{const r=svg.getBoundingClientRect();return[(e.clientX-r.left)*109/r.width,(e.clientY-r.top)*109/r.height,e.timeStamp]};
+  function still(){clearTimeout(demo);if(demo){demo=0;C.innerHTML='';B.style.display='';paint()}}
+  svg.onpointerdown=e=>{if(over||pts||e.button)return;e.preventDefault();still();try{svg.setPointerCapture(e.pointerId)}catch{}pts=[at(e)];live=inked(pts);C.append(live)};
+  svg.onpointermove=e=>{if(!pts)return;const all=e.getCoalescedEvents?.()||[];for(const q of all.length?all:[e]){const p=at(q);if(dist(p,pts.at(-1))>.7)pts.push(p)}live.setAttribute('d',brush(pts));onInk?.(1)};
+  svg.onpointercancel=()=>{pts=null;live?.remove();onInk?.(0)};
+  svg.onpointerup=()=>{if(!pts)return;const u=pts,l=live;pts=null;onInk?.(0);
+    const v=check(u,ds,i,{mode,s,off:drift(drawn,ds)});
+    if(v.ok){l.setAttribute('d',brush(u,true));B.append(l);drawn[i]=u;i++;here=0;paint();say(i<ds.length?`Trait ${i} sur ${ds.length}`:'');if(i===ds.length)end()}
+    else{l.setAttribute('class','bad');setTimeout(()=>l.remove(),650);fails++;climb();say(WHY[v.why]+' '+AID[rung()],true)}};
+  function climb(){here++;if(rung()>=3&&mode==='mem')hint=true;paint();if(rung()===4)show([ds[i]],'one')}
+  function show(list,cls){clearTimeout(demo);C.innerHTML=demoPaths(list,cls);demo=setTimeout(()=>{demo=0;C.innerHTML='';B.style.display='';paint()},demoTime(list))}
+  function end(){over=true;const p=score(drawn,ds),alike=mode==='mem'&&!hint?lookalike(drawn,ch):null,vague=mode==='mem'&&p<55+17*s;
+    A.innerHTML=inkPaths(ds,'ref');say(`Précision : ${p} %`);
+    setTimeout(()=>done({ok:!alike&&!hint&&!vague&&fails<=1+(ds.length>3),fails,hint,alike,vague,score:p,drawn}),mode==='mem'?650:900)}
   paint();say(ds.length>1?`${ds.length} traits`:'1 trait');
-  return{demo(){if(i<ds.length){if(mode==='mem')hint=true;A.innerHTML='';B.innerHTML='';C.innerHTML=demoPaths(ds);let w=0;ds.forEach(d=>w+=Math.max(.3,plen(refPts(d))/130)+.18);clearTimeout(demo);demo=setTimeout(()=>{C.innerHTML='';paint()},w*1000+700)}},
-    clear(){i=0;here=0;C.innerHTML='';paint();say('')}}}
+  return{
+    demo(){if(over)return;if(mode==='mem')hint=true;A.innerHTML='';B.style.display='none';show(ds)},
+    help(){if(over)return;still();climb();say(AID[rung()],true)},
+    clear(){if(over)return;still();i=0;here=0;drawn=[];B.innerHTML='';C.innerHTML='';paint();say('On reprend depuis le premier trait.')}}}
