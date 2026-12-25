@@ -34,6 +34,13 @@ HTML, CSS et JavaScript simples : pas de compilation, pas de dépendance à inst
 
 Un `git push` sur `main` suffit : GitHub Pages se met à jour en une ou deux minutes. Demander avant de pousser.
 
+## La sauvegarde en ligne
+
+Projet Firebase `sumimichi-carnet` (offre gratuite, sans carte bancaire), base Firestore à Paris (`europe-west9`), connexion Google. Chaque personne a un seul document, `progression/{uid}` : `s` est la progression en texte JSON, `t` la date d'envoi.
+
+- La connexion n'est autorisée que depuis `thomas-cht.github.io`. En local, elle affiche donc un message d'erreur : c'est normal.
+- Si `firestore.rules` change, il faut aussi l'envoyer à Firebase (`firebase deploy --only firestore:rules --project sumimichi-carnet`) : pousser sur GitHub ne suffit pas.
+
 ## À respecter
 
 - Textes en français simple, tutoiement. La phonétique d'un mot est toujours donnée ou à un toucher : l'élève ne connaît pas le vocabulaire.
